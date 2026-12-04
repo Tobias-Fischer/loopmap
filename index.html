@@ -1,0 +1,1123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LoopMap: Structure-from-Motion by Looping a Feedforward Transformer</title>
+<meta name="description" content="Looping a pretrained feedforward transformer adds test-time compute where the problem needs it, enabling iterative 3D refinement in latent space.">
+<style id="loopmap-style">
+/* latin */
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-weight: 400;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url(assets/fonts/font_01.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* latin */
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-weight: 500;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url(assets/fonts/font_02.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* latin */
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-weight: 600;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url(assets/fonts/font_03.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* latin */
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-weight: 700;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url(assets/fonts/font_04.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* latin */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(assets/fonts/font_05.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* latin */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(assets/fonts/font_06.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  --bg: #f7f8fa;
+  --surface: #ffffff;
+  --surface-2: #f0f2f5;
+  --border: #dfe3ea;
+  --border-strong: #b8c2d0;
+  --text: #111318;
+  --muted: #5b6575;
+  --faint: #8e97a6;
+  --accent: #d62839;
+  --accent-soft: rgba(214, 40, 57, .09);
+  --baseline: #1971c2;
+  --paper: #ffffff;
+  --shadow: 0 20px 50px -34px rgba(17, 19, 24, .30);
+  --radius: 14px;
+  --sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: light;
+}
+html.dark {
+  --bg: #0a0c10;
+  --surface: #11141b;
+  --surface-2: #171c26;
+  --border: #232a36;
+  --border-strong: #465369;
+  --text: #eaedf2;
+  --muted: #98a2b3;
+  --faint: #636d80;
+  --accent: #ff5566;
+  --accent-soft: rgba(255, 85, 102, .12);
+  --baseline: #58a6ff;
+  --paper: #ffffff;
+  --shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 20px 50px -30px rgba(0,0,0,.85);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 16.5px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; text-underline-offset: 3px; }
+strong, b { font-weight: 600; }
+input[type="range"], input[type="checkbox"] { accent-color: var(--accent); }
+
+.wrap { max-width: 920px; margin-inline: auto; padding: 0 20px; }
+.wrap-wide { max-width: 1180px; margin-inline: auto; padding: 0 20px; }
+
+/* ---------- sticky black top nav ---------- */
+.topbar {
+  position: sticky; top: 0; z-index: 60;
+  background: rgba(14, 16, 20, .94);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid #22262f;
+}
+.topbar-inner {
+  max-width: 1180px; margin: 0 auto; padding: 10px 20px;
+  display: flex; align-items: center; gap: 20px;
+}
+.bar-logo { display: flex; align-items: center; flex: none; }
+.bar-logo img { height: 22px; width: auto; display: block; }
+.topbar nav { display: flex; align-items: center; flex: 1; min-width: 0; }
+.topbar ul {
+  display: flex; align-items: center; gap: 4px 18px; flex-wrap: wrap;
+  list-style: none; margin: 0; padding: 0;
+}
+.topbar ul > li { position: relative; padding: 2px 0; }
+.topbar ul > li > a {
+  font-size: 14px; font-weight: 500; color: #d5dae3; letter-spacing: -.005em;
+  display: inline-block; padding: 3px 0;
+}
+.topbar ul > li > a:hover { color: #ff5566; text-decoration: none; }
+.topbar ul > li:has(> ol) > a::after { content: " \25BE"; font-size: 11px; opacity: .65; }
+.topbar ul > li > ol {
+  display: none; position: absolute; top: 100%; left: -12px; flex-direction: column;
+  min-width: 280px; padding: 6px 0; background: #14171e; border: 1px solid #272d3a;
+  border-radius: 10px; box-shadow: 0 16px 36px rgba(0,0,0,.45); list-style: none; margin: 0; z-index: 80;
+}
+.topbar ul > li:hover > ol, .topbar ul > li:focus-within > ol { display: flex; }
+.topbar ul > li > ol a {
+  display: block; padding: 7px 14px; font-size: 13.5px; color: #d5dae3; white-space: nowrap;
+}
+.topbar ul > li > ol a:hover { background: #202531; color: #ff5566; text-decoration: none; }
+
+.theme-toggle {
+  margin-left: auto; flex: none;
+  width: 34px; height: 34px; border-radius: 50%;
+  border: 1px solid #303746; background: #181c24; color: #cfd5e0;
+  display: grid; place-items: center; cursor: pointer;
+  transition: border-color .15s, color .15s;
+}
+.theme-toggle:hover { border-color: #ff5566; color: #fff; }
+.theme-toggle .icon-sun { display: none; }
+.theme-toggle .icon-moon { display: block; }
+html.dark .theme-toggle .icon-sun { display: block; }
+html.dark .theme-toggle .icon-moon { display: none; }
+
+/* ---------- hero ---------- */
+.hero { text-align: center; padding: 60px 20px 28px; }
+.hero-logo { display: block; margin: 0 auto 18px; width: min(320px, 64%); height: auto; aspect-ratio: 2000 / 460; object-fit: contain; }
+html.dark .logo-light { display: none !important; }
+html:not(.dark) .logo-dark { display: none !important; }
+.hero h1 {
+  font-size: clamp(26px, 4.1vw, 42px);
+  line-height: 1.14;
+  letter-spacing: -0.025em;
+  font-weight: 600;
+  margin: 0 auto 20px;
+  max-width: 820px;
+}
+.authors {
+  font-size: 18px; margin: 0 auto; max-width: 820px;
+  display: flex; gap: 4px 22px; justify-content: center; flex-wrap: wrap;
+}
+.authors a { color: var(--text); font-weight: 500; }
+.authors a:hover { color: var(--accent); text-decoration: none; }
+.authors sup, .affils sup { color: var(--muted); font-size: .65em; margin-left: 1px; }
+.affils { color: var(--muted); margin: 8px 0 26px; font-size: 15px; }
+.links { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 9px 17px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  font: 500 14.5px var(--sans); cursor: pointer;
+  transition: border-color .15s, background .15s, transform .15s, color .15s;
+}
+.btn:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
+.btn:active { transform: translateY(1px); }
+.btn.is-placeholder { cursor: default; opacity: .78; }
+.btn.is-placeholder:hover { border-color: var(--border); color: var(--text); }
+
+/* ---------- vgc widget shell ---------- */
+.widget {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.widget-head {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.kicker {
+  font: 500 12px var(--mono); text-transform: uppercase; letter-spacing: .12em;
+  color: var(--accent); margin-bottom: 4px;
+}
+.widget-title { margin: 0; font-size: clamp(19px, 2.3vw, 23px); font-weight: 600; letter-spacing: -0.015em; line-height: 1.25; }
+.widget-sub { margin: 3px 0 0; font-size: 15px; font-weight: 500; color: var(--accent); }
+.mono-pill {
+  font: 500 12px var(--mono); color: var(--muted);
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 999px; padding: 4px 11px; white-space: nowrap;
+}
+.widget-foot-center {
+  padding: 15px 24px 17px; border-top: 1px solid var(--border);
+  background: var(--surface-2); text-align: center;
+}
+.widget-foot-center .caption { margin: 0 auto; }
+.widget-detail-body { padding: 18px 24px 22px; border-top: 1px solid var(--border); }
+
+/* ---------- side-by-side teaser videos ---------- */
+.hero-teaser-videos { margin-top: 16px; }
+.teaser-legend { display: inline-flex; align-items: center; gap: 16px; font: 500 13px var(--sans); color: var(--muted); }
+.teaser-legend > span { display: inline-flex; align-items: center; gap: 7px; }
+.tl-sw { display: inline-block; width: 18px; height: 3.5px; border-radius: 2px; }
+.tl-gt { background: #212529; }
+html.dark .tl-gt { background: #dee2e6; }
+.tl-lm { background: var(--accent); }
+.tl-vg { background: #8CC0EC; }
+.tv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tv-col { padding: 14px 18px 18px; display: flex; flex-direction: column; gap: 10px; }
+.tv-col + .tv-col { border-left: 1px solid var(--border); }
+.tv-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.tv-name { font: 600 15px var(--sans); color: var(--text); }
+.tv-meta { font: 400 12px var(--mono); color: var(--muted); }
+.tv-frame { border-radius: 10px; overflow: hidden; border: 1px solid var(--border); background: #fff; aspect-ratio: 16 / 10; }
+.tv-frame video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tv-base {
+  display: flex; align-items: center; gap: 14px;
+  padding: 8px 12px 8px 8px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--surface-2);
+}
+.tv-base-thumb {
+  flex: none; width: 156px; aspect-ratio: 16 / 10;
+  border-radius: 7px; overflow: hidden; border: 1px solid var(--border); background: #fff;
+}
+.tv-base-thumb img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.tv-base-info { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.tv-base-title { font: 600 13.5px var(--sans); color: #1971c2; }
+html.dark .tv-base-title { color: #74a2d0; }
+.tv-base-title span { font-weight: 400; color: var(--muted); margin-left: 5px; font-size: 12.5px; }
+.tv-base-metrics { display: flex; flex-wrap: wrap; gap: 4px 14px; font: 400 12.5px var(--mono); color: var(--muted); }
+.tv-base-metrics b { color: var(--text); font-weight: 600; }
+.tv-base-note { font-size: 12.5px; color: var(--muted); line-height: 1.35; }
+@media (max-width: 760px) {
+  .tv-grid { grid-template-columns: 1fr; }
+  .tv-col + .tv-col { border-left: 0; border-top: 1px solid var(--border); }
+}
+@media (max-width: 480px) {
+  .tv-base-thumb { width: 118px; }
+}
+
+/* ---------- 4-panel horizontal-bar scorecard + 19-dataset bar chart ---------- */
+.hero-highlights { margin-top: 18px; }
+.hs-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.hs-card {
+  padding: 18px 14px 14px; display: flex; flex-direction: column; align-items: stretch; text-align: center;
+}
+.hs-card + .hs-card { border-left: 1px solid var(--border); }
+.hs-card-top { min-height: 40px; display: flex; flex-direction: column; justify-content: flex-start; margin-bottom: 8px; }
+.hs-title { font-size: 13px; font-weight: 600; color: var(--text); line-height: 1.28; letter-spacing: -0.015em; }
+.hs-metric { font: 400 11.2px var(--mono); color: var(--muted); margin-top: 3px; }
+.hb-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.hb-axis { stroke: var(--border-strong); stroke-width: 1.2; }
+.hb-lm { font: 600 12.5px var(--mono); fill: var(--accent); }
+.hb-val { font: 500 11.5px var(--mono); fill: var(--text); }
+.hb-rel { font: 600 10.6px var(--mono); fill: var(--accent); }
+.rk-track { stroke: #eef1f6; stroke-width: 4; stroke-linecap: round; }
+html.dark .rk-track { stroke: rgba(255,255,255,.11); }
+.rk-guide { stroke: var(--border); stroke-width: 1.1; stroke-dasharray: 3 2.5; }
+.rk-dot { stroke: var(--surface); stroke-width: 1.8; }
+.rk-tick { font: 400 9.6px var(--mono); fill: var(--muted); }
+.rk-tick-best { font-weight: 600; fill: var(--accent); }
+.hs-jump {
+  margin-top: 6px; align-self: center;
+  font: 500 11.5px var(--sans); color: var(--muted); text-decoration: none;
+  padding: 2px 8px; border-radius: 999px; transition: color .14s, background .14s;
+}
+.hs-jump:hover { color: var(--accent); background: var(--accent-soft); text-decoration: none; }
+.hs-bars-band {
+  border-top: 1px solid var(--border);
+  padding: 16px 20px 14px;
+}
+.hs-bars-scroll { width: 100%; overflow-x: auto; }
+.bc-svg { display: block; width: 100%; min-width: 720px; height: auto; }
+.bc-mean-bg { fill: var(--surface-2); }
+.bc-grid { stroke: var(--border); stroke-width: 0.9; opacity: 0.75; }
+.bc-sep { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 3.5 3; opacity: 0.85; }
+.bc-base { stroke: var(--border-strong); stroke-width: 1.2; }
+.bc-ytick { font: 400 10.5px var(--mono); fill: var(--muted); }
+.bc-ylabel { font: 500 11.5px var(--sans); fill: var(--muted); }
+.bc-xlabel { font: 400 10.6px var(--sans); fill: var(--text); }
+.bc-xlabel-mean { font-weight: 600; font-size: 11.4px; }
+.bc-v-lm { font: 600 9.0px var(--mono); fill: var(--accent); }
+.bc-v-vg { font: 500 9.0px var(--mono); fill: #5A90C8; }
+html.dark .bc-v-vg { fill: #8CC0EC; }
+.bc-v-base { font: 500 9.0px var(--mono); fill: var(--text); }
+.hs-legend {
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center;
+  gap: 8px 22px; margin-top: 8px;
+  font: 500 12.5px var(--sans); color: var(--text);
+}
+.hs-legend > span { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.hsl-sw { display: inline-block; width: 14px; height: 9px; border-radius: 2px; flex: none; }
+
+@media (max-width: 960px) {
+  .hs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hs-card + .hs-card { border-left: 0; }
+  .hs-card:nth-child(2n) { border-left: 1px solid var(--border); }
+  .hs-card:nth-child(n+3) { border-top: 1px solid var(--border); }
+}
+@media (max-width: 540px) {
+  .hs-grid { grid-template-columns: 1fr; }
+  .hs-card:nth-child(2n) { border-left: 0; }
+  .hs-card + .hs-card { border-top: 1px solid var(--border); }
+}
+
+/* ---------- sections ---------- */
+main > section { margin-top: 84px; }
+main > section.hero-teaser-videos { margin-top: 20px; }
+main > section.hero-highlights { margin-top: 18px; }
+h2 { font-size: 28px; line-height: 1.2; letter-spacing: -0.02em; font-weight: 600; margin: 0 0 12px; }
+h4 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 6px; }
+.lead { font-size: 17.5px; color: var(--muted); margin: -4px 0 22px; line-height: 1.55; }
+p { margin: 0 0 14px; }
+.caption { color: var(--muted); font-size: 14.5px; line-height: 1.6; margin: 0; }
+.caption strong { color: var(--text); }
+.subtle-note { font-size: 13.5px; color: var(--muted); margin: 0 0 6px; }
+
+/* ---------- 3-step vgc flow cards ---------- */
+.flow {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 10px; align-items: stretch; margin-bottom: 22px;
+}
+.flow-step {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 18px 20px 14px; display: flex; flex-direction: column;
+}
+.card-num { font: 500 12px var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--accent); margin-bottom: 6px; }
+.flow-step h4 { font-size: 16.5px; margin: 0 0 6px; }
+.flow-step p { font-size: 14.5px; color: var(--muted); margin: 0; line-height: 1.55; }
+.flow-arrow { align-self: center; color: var(--faint); font-size: 20px; }
+@media (max-width: 860px) {
+  .flow { grid-template-columns: 1fr; }
+  .flow-arrow { transform: rotate(90deg); justify-self: center; line-height: 1; }
+}
+
+.paradigm-chips {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px;
+}
+.p-chip {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 13px 15px;
+}
+.p-chip p { font-size: 13.5px; color: var(--muted); margin: 4px 0 0; line-height: 1.45; }
+@media (max-width: 860px) { .paradigm-chips { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 520px) { .paradigm-chips { grid-template-columns: 1fr; } }
+
+/* ---------- media frames ---------- */
+.video-wrap { background: #000; }
+.video-wrap video { display: block; width: 100%; height: auto; }
+.fig-paper { background: var(--paper); padding: 18px; }
+.fig-paper img { display: block; width: 100%; height: auto; }
+
+/* ---------- interactive 3D galleries ---------- */
+.rc-stage { position: relative; min-height: 540px; background: var(--surface); }
+.rc-stage .mv { margin: 0; border-radius: 0 !important; border: 0 !important; }
+.rc-empty {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 6px; color: var(--muted); text-align: center; padding: 16px;
+}
+.rc-empty b { font-size: 17px; color: var(--text); }
+.rc-stage.has-scene .rc-empty { display: none; }
+.rc-strip {
+  display: flex; gap: 10px; overflow-x: auto; padding: 14px 16px;
+  background: var(--surface-2); border-top: 1px solid var(--border);
+  scroll-snap-type: x proximity;
+}
+.rc-card {
+  flex: 1 0 150px; max-width: 210px; position: relative; height: 114px; padding: 0;
+  border: 2px solid transparent; border-radius: 10px; overflow: hidden; cursor: pointer;
+  background: #181c24; scroll-snap-align: start;
+  transition: transform .15s, box-shadow .15s, border-color .15s;
+}
+.rc-card img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.rc-card::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(transparent 36%, rgba(10,12,16,.78)); pointer-events: none;
+}
+.rc-card .rc-pill {
+  position: absolute; top: 7px; right: 7px; z-index: 2; padding: 2px 7px; border-radius: 999px;
+  white-space: nowrap; background: rgba(14,16,20,.8); backdrop-filter: blur(4px); color: #fff;
+  font: 500 11px/1.3 var(--mono);
+}
+.rc-card[aria-pressed="true"] .rc-pill { background: #d62839; }
+.rc-card .rc-name, .rc-card .rc-views {
+  position: absolute; left: 0; right: 0; z-index: 2; padding: 0 9px; color: #fff;
+  text-shadow: 0 1px 3px rgba(0,0,0,.85); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.rc-card .rc-name { bottom: 20px; font: 600 13.5px/1.3 var(--sans); }
+.rc-card .rc-views { bottom: 4px; font: 400 11.5px/1.3 var(--mono); opacity: .9; }
+.rc-card:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(0,0,0,.22); }
+.rc-card[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 6px 18px rgba(214,40,57,.28); transform: translateY(-2px); }
+.rc-group {
+  flex: none; align-self: center; padding: 0 4px 0 6px; color: var(--muted);
+  font: 500 11.5px/1.4 var(--mono); text-transform: uppercase; letter-spacing: .06em; white-space: nowrap;
+}
+.rc-group:not(:first-child) { margin-left: 10px; padding-left: 14px; border-left: 1px solid var(--border); }
+
+/* ---------- vgc rtable & segmented controls ---------- */
+.results-controls {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 14px 18px; border-bottom: 1px solid var(--border);
+}
+.seg {
+  display: inline-flex; background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 12px; padding: 3px; flex-wrap: wrap; gap: 3px; max-width: 100%;
+}
+.seg button {
+  border: 0; background: transparent; color: var(--muted); cursor: pointer;
+  font: 500 13.5px var(--sans); padding: 6px 13px; border-radius: 9px; transition: color .12s, background .12s;
+}
+.seg button[aria-selected="true"] {
+  background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.1), 0 0 0 1px var(--border);
+}
+@media (max-width: 760px) {
+  .results-controls { padding: 12px 14px; gap: 8px; }
+  .seg { display: flex; flex-wrap: wrap; width: 100%; }
+  .seg button { flex: 1 1 auto; padding: 7px 10px; font-size: 12.8px; text-align: center; }
+  .results-controls .mono-pill { font-size: 11px; white-space: normal; }
+  .table-wrap { padding: 6px 12px 14px; }
+}
+.rtable tr.gray-row td { color: var(--muted); }
+.rtable tr.mid-sep td { border-top: 2px solid #9aa4b4; }
+html.dark .rtable tr.mid-sep td { border-top: 2px solid #526078; }
+.rtable-sticky th:first-child, .rtable-sticky td:first-child {
+  position: sticky; left: 0; z-index: 2; background: var(--surface);
+  box-shadow: 1px 0 0 var(--border);
+}
+.rtable-sticky thead th:first-child { z-index: 3; }
+.table-wrap { padding: 6px 18px 16px; overflow-x: auto; }
+.table-fig { margin: 14px 0 0; }
+.table-wrap-inline { overflow-x: auto; }
+
+.rtable { width: 100%; border-collapse: collapse; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.rtable th, .rtable td { padding: 9px 12px; text-align: right; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.rtable th:first-child, .rtable td:first-child { text-align: left; }
+.rtable th { color: var(--muted); font-weight: 500; font-size: 13px; }
+.rtable tbody tr:last-child td { border-bottom: 0; }
+.rtable tr.ours td { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.rtable tr.current td { background: var(--accent-soft); font-weight: 600; }
+.rtable td.ours-cell, .rtable td.best-cell { color: var(--accent); background: var(--accent-soft); }
+.rtable td.td-group { vertical-align: middle; border-right: 1px solid var(--border); background: var(--surface-2); }
+.rtable td.td-metric { text-align: right !important; }
+.rtable tr.grp-end td { border-bottom: 2px solid var(--border-strong); }
+.rtable tr.ours-row td { font-weight: 600; }
+.rtable td.cell-first { background: #f2b2b9; color: #111318; font-weight: 600; }
+.rtable td.cell-second { background: #fce2e5; color: #111318; font-weight: 500; }
+html.dark .rtable td.cell-first { background: rgba(242, 178, 185, .32); color: #eef1f6; }
+html.dark .rtable td.cell-second { background: rgba(252, 226, 229, .15); color: #eef1f6; }
+.rtable-full { font-size: 13px; }
+.rtable-full th, .rtable-full td { padding: 6px 8px; }
+.rtable-full .grp-row th { text-align: center; border-bottom: 1px solid var(--border); font-weight: 600; color: var(--text); }
+.rtable-full .grp-row th:first-child { text-align: left; }
+.rtable td.col-sep, .rtable th.col-sep { border-left: 1px solid var(--border); }
+.rtable-full .col-sep { border-left: 1px solid var(--border); }
+.rtable-nvs td.td-group { text-align: left; font-family: var(--sans); vertical-align: middle; background: var(--surface); }
+.rtable-nvs td.td-method { text-align: left; font-family: var(--sans); font-size: 13px; white-space: nowrap; }
+.rtable-nvs tr.ours-row td { background: rgba(214,40,57,.04); }
+.rtable-nvs tr.gray-row td { color: var(--muted); }
+.rtable-nvs tr.ours-row td.cell-first { background: #f2b2b9; color: #111318; }
+.rtable-nvs tr.ours-row td.cell-second { background: #fce2e5; color: #111318; }
+html.dark .rtable-nvs tr.ours-row td.cell-first { background: rgba(242, 178, 185, .32); color: #eef1f6; }
+html.dark .rtable-nvs tr.ours-row td.cell-second { background: rgba(252, 226, 229, .15); color: #eef1f6; }
+.full-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.bench-details { margin-top: 14px; }
+.legend-chip { display: inline-block; padding: 1px 7px; border-radius: 5px; font-size: 12px; font-weight: 600; margin-right: 4px; }
+.legend-chip.cell-first { background: #f2b2b9; color: #111318; }
+.legend-chip.cell-second { background: #fce2e5; color: #111318; }
+html.dark .legend-chip.cell-first { background: rgba(242, 178, 185, .32); color: #eef1f6; }
+html.dark .legend-chip.cell-second { background: rgba(252, 226, 229, .15); color: #eef1f6; }
+.rtable td .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 9px; vertical-align: middle; }
+.dot-ours { background: var(--accent); }
+.dot-base { background: var(--baseline); }
+.k-tag { font: 400 11.5px var(--mono); color: var(--muted); margin-left: 4px; }
+
+details.allk { margin-top: 14px; }
+details.allk summary {
+  list-style: none; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 6px 13px 6px 10px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+  font: 500 13.5px/1.3 var(--sans);
+  transition: border-color .15s, color .15s, background .15s;
+}
+details.allk summary::-webkit-details-marker { display: none; }
+details.allk summary:hover { border-color: var(--accent); color: var(--accent); }
+details.allk summary .chev { color: var(--accent); transition: transform .16s ease; flex: none; }
+details.allk[open] summary .chev { transform: rotate(90deg); }
+details.allk[open] summary { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); margin-bottom: 10px; }
+details.allk .allk-lbl-open { display: none; }
+details.allk[open] .allk-lbl-closed { display: none; }
+details.allk[open] .allk-lbl-open { display: inline; }
+details.allk .allk-count {
+  font: 400 11.5px var(--mono); color: var(--muted);
+  padding-left: 6px; margin-left: 2px; border-left: 1px solid var(--border);
+}
+
+/* ---------- bibtex & footer ---------- */
+.bib { position: relative; }
+.bib pre {
+  margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 20px 22px; font: 13.5px/1.6 var(--mono); overflow-x: auto; color: var(--text);
+  box-shadow: var(--shadow);
+}
+.btn-copy { position: absolute; top: 12px; right: 12px; padding: 5px 13px; font-size: 13px; }
+.footer {
+  color: var(--faint); font-size: 13.5px; padding: 56px 20px 44px; text-align: center;
+}
+.footer a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.footer a:hover { color: var(--text); }
+
+@media (max-width: 780px) {
+  .topbar-inner { padding: 8px 14px; gap: 12px; }
+  .topbar nav { overflow-x: auto; scrollbar-width: none; }
+  .topbar nav::-webkit-scrollbar { display: none; }
+  .topbar ul { flex-wrap: nowrap; white-space: nowrap; gap: 14px; }
+  .topbar ul > li > a { font-size: 13px; }
+  .hero { padding: 44px 16px 20px; }
+  .authors { font-size: 16px; gap: 2px 14px; }
+  .widget-head { padding: 16px 18px 14px; }
+  .widget-detail-body { padding: 14px 16px 18px; }
+}
+</style>
+<script>try{if(localStorage.getItem('loopmap-theme')==='dark')document.documentElement.classList.add('dark');}catch(e){}</script>
+<script src="qualitative/assets/lib/loopmap-viewer.js?v=r34925" defer></script>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="bar-logo" href="#" aria-label="LoopMap, back to top"><img src="assets/loopmap_logo_white_hd.png?v=r34925" alt="LoopMap"></a>
+    <nav aria-label="Contents">
+      <ul>
+        <li><a href="#abstract">Abstract</a></li>
+        <li><a href="#video">Video</a></li>
+        <li><a href="#architecture">Method</a></li>
+        <li><a href="#recon-intro">3D reconstructions</a><ol><li><a href="#lc-kitti-1024">KITTI 00: 1,024 views</a></li><li><a href="#lc-lamar-lin-512">LaMAR LIN: phone video, 512 views</a></li><li><a href="#lc-spires-christchurch-256">Oxford Spires Christ Church 02: 256 views</a></li><li><a href="#lc-smerf-berlin-128">SMERF Berlin: 128 views</a></li><li><a href="#lc-vbr-spagna-1024">VBR Spagna: 1,024 views</a></li><li><a href="#lc-lamar-hge-1024">LaMAR HGE: 1,024 views</a></li></ol></li>
+        <li><a href="#paradigms-intro">SfM paradigms</a><ol><li><a href="#par-grande">CroCoDL ARCHE_GRANDE</a></li><li><a href="#par-d2">CroCoDL ARCHE_D2</a></li></ol></li>
+        <li><a href="#benchmarks-intro">Benchmarks</a></li>
+        <li><a href="#citation">Citation</a></li>
+      </ul>
+    </nav>
+    <button id="theme-toggle" type="button" class="theme-toggle" aria-label="Toggle light/dark theme" aria-pressed="false">
+      <svg class="icon-sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+</header>
+
+<header class="hero wrap">
+  <img class="hero-logo logo-light" src="assets/loopmap_logo.png?v=r34925" alt="LoopMap">
+  <img class="hero-logo logo-dark" src="assets/loopmap_logo_white_hd.png?v=r34925" alt="LoopMap">
+  <h1>Structure-from-Motion by Looping<br>a Feedforward Transformer</h1>
+  <p class="authors">
+    <span><a href="https://lpanaf.github.io/" target="_blank" rel="noopener">Linfei Pan</a><sup>1</sup></span>
+    <span><a href="https://scholar.google.com/citations?user=484sccEAAAAJ" target="_blank" rel="noopener">Samuel Rota Bul&ograve;</a><sup>1</sup></span>
+    <span><a href="https://nik-v9.github.io/" target="_blank" rel="noopener">Nikhil Keetha</a><sup>1,2</sup></span>
+    <span><a href="https://www.linkedin.com/in/duncan-zauss/" target="_blank" rel="noopener">Duncan Zauss</a><sup>1</sup></span>
+    <span><a href="https://infinity1096.github.io/" target="_blank" rel="noopener">Yuchen Zhang</a><sup>2</sup></span>
+    <span><a href="https://scholar.google.com/citations?user=I-t1ZrYAAAAJ" target="_blank" rel="noopener">Manuel Lopez-Antequera</a><sup>1</sup></span>
+    <span><a href="https://phogzone.com/" target="_blank" rel="noopener">Peter Hedman</a><sup>1</sup></span>
+    <span><a href="https://scholar.google.com/citations?user=CxbDDRMAAAAJ" target="_blank" rel="noopener">Peter Kontschieder</a><sup>1</sup></span>
+    <span><a href="https://demuc.de/" target="_blank" rel="noopener">Johannes Sch&ouml;nberger</a><sup>1</sup></span>
+  </p>
+  <p class="affils"><span><sup>1</sup>Meta Reality Labs</span> &nbsp;&nbsp; <span><sup>2</sup>Carnegie Mellon University</span></p>
+  <nav class="links">
+    <a class="btn" href="assets/loopmap.pdf" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h6"/></svg>Paper (PDF)</a>
+    <a class="btn is-placeholder" href="#" aria-disabled="true" title="Coming soon" onclick="return false"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h6"/></svg>arXiv</a>
+    <a class="btn" href="https://github.com/facebookresearch/loopmap" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.08 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>Code</a>
+    <a class="btn" href="https://huggingface.co/facebook/loopmap" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7l-9-5z"/><path d="M3 7l9 5 9-5M12 22V12"/></svg>Model</a>
+    <a class="btn" href="#citation"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 7h3v6H6v-2.5M15 7h3v6h-4v-2.5"/></svg>BibTeX</a>
+  </nav>
+</header>
+
+<main>
+
+<section class="wrap-wide hero-teaser-videos" id="teaser" aria-label="Iterative refinement videos">
+  <div class="widget">
+    <div class="widget-head">
+      <div>
+        <h2 class="widget-title">Iterative refinement in latent space</h2>
+        <p class="widget-sub">global layout first, then local detail &mdash; across loop iterations <i>K</i></p>
+      </div>
+      <div class="teaser-legend">
+        <span><i class="tl-sw tl-gt"></i>Ground truth</span>
+        <span><i class="tl-sw tl-lm"></i>LoopMap</span>
+        <span><i class="tl-sw tl-vg"></i>VGGT-&Omega;</span>
+      </div>
+    </div>
+    <div class="tv-grid">
+      <div class="tv-col">
+        <div class="tv-head">
+          <span class="tv-name">KITTI 00</span>
+          <span class="tv-meta">1,024 views</span>
+        </div>
+        <div class="tv-frame">
+          <video autoplay loop muted playsinline preload="auto" poster="assets/teaser_kitti_poster.jpg?v=r34925" src="assets/teaser_kitti.mp4?v=r34925"></video>
+        </div>
+        <div class="tv-base">
+          <div class="tv-base-thumb">
+            <img src="assets/teaser_kitti_vggt.png?v=r34925" alt="VGGT-Omega baseline reconstruction on KITTI 00">
+          </div>
+          <div class="tv-base-info">
+            <div class="tv-base-title">VGGT-&Omega; <span>single-pass baseline</span></div>
+            <div class="tv-base-metrics"><span>AUC@5&deg; <b>0.3</b></span><span>ATE <b>176.5&nbsp;m</b></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="tv-col">
+        <div class="tv-head">
+          <span class="tv-name">LaMAR LIN</span>
+          <span class="tv-meta">512 views</span>
+        </div>
+        <div class="tv-frame">
+          <video autoplay loop muted playsinline preload="auto" poster="assets/teaser_lamar_poster.jpg?v=r34925" src="assets/teaser_lamar.mp4?v=r34925"></video>
+        </div>
+        <div class="tv-base">
+          <div class="tv-base-thumb">
+            <img src="assets/teaser_lamar_vggt.png?v=r34925" alt="VGGT-Omega baseline reconstruction on LaMAR LIN">
+          </div>
+          <div class="tv-base-info">
+            <div class="tv-base-title">VGGT-&Omega; <span>single-pass baseline</span></div>
+            <div class="tv-base-metrics"><span>AUC@5&deg; <b>0.5</b></span><span>ATE <b>36.1&nbsp;m</b></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap-wide hero-highlights" aria-label="Headline results">
+  <div class="widget">
+    <div class="widget-head">
+      <div>
+        <h2 class="widget-title">LoopMap beats every optimization-based and feedforward baseline</h2>
+        <p class="widget-sub">on short clips and long sequences, by a large margin</p>
+      </div>
+    </div>
+    <div class="hs-grid">
+      <div class="hs-card"><div class="hs-card-top"><span class="hs-title">TDX (23 datasets, 2&ndash;128 views)</span><span class="hs-metric">pose AUC@5&deg; &uarr; &middot; 25 baselines</span></div><svg class="hb-svg" viewBox="0 0 264 118" role="img" aria-label="TDX (23 datasets, 2128 views)"><line x1="6.0" y1="4.0" x2="6.0" y2="106.0" class="hb-axis"/><rect x="6.0" y="8.0" width="146.00" height="16.0" rx="3" fill="#D62839"><title>LoopMap: 78.3</title></rect><text x="159.0" y="16.0" dominant-baseline="central" class="hb-lm">78.3</text><rect x="6.0" y="34.0" width="106.84" height="16.0" rx="3" fill="#8CC0EC"><title>VGGT-Ω: 57.3 (+37%)</title></rect><text x="119.8" y="42.0" dominant-baseline="central" class="hb-val">57.3<tspan dx="5" class="hb-rel">(+37%)</tspan></text><rect x="6.0" y="60.0" width="109.83" height="16.0" rx="3" fill="#3B76B8"><title>Best feedforward: 58.9 (+33%)</title></rect><text x="122.8" y="68.0" dominant-baseline="central" class="hb-val">58.9<tspan dx="5" class="hb-rel">(+33%)</tspan></text><rect x="6.0" y="86.0" width="123.81" height="16.0" rx="3" fill="#164D96"><title>Best optimization-based: 66.4 (+18%)</title></rect><text x="136.8" y="94.0" dominant-baseline="central" class="hb-val">66.4<tspan dx="5" class="hb-rel">(+18%)</tspan></text></svg><a class="hs-jump" href="#benchmarks" data-jump-btab="tdx">Full results &darr;</a></div><div class="hs-card"><div class="hs-card-top"><span class="hs-title">Long context (15 datasets, up to 2K views)</span><span class="hs-metric">pose AUC@5&deg; &uarr; &middot; 25 baselines</span></div><svg class="hb-svg" viewBox="0 0 264 118" role="img" aria-label="Long context (15 datasets, up to 2K views)"><line x1="6.0" y1="4.0" x2="6.0" y2="106.0" class="hb-axis"/><rect x="6.0" y="8.0" width="146.00" height="16.0" rx="3" fill="#D62839"><title>LoopMap: 78.3</title></rect><text x="159.0" y="16.0" dominant-baseline="central" class="hb-lm">78.3</text><rect x="6.0" y="34.0" width="48.29" height="16.0" rx="3" fill="#8CC0EC"><title>VGGT-Ω: 25.9 (+202%)</title></rect><text x="61.3" y="42.0" dominant-baseline="central" class="hb-val">25.9<tspan dx="5" class="hb-rel">(+202%)</tspan></text><rect x="6.0" y="60.0" width="88.20" height="16.0" rx="3" fill="#3B76B8"><title>Best feedforward: 47.3 (+66%)</title></rect><text x="101.2" y="68.0" dominant-baseline="central" class="hb-val">47.3<tspan dx="5" class="hb-rel">(+66%)</tspan></text><rect x="6.0" y="86.0" width="113.00" height="16.0" rx="3" fill="#164D96"><title>Best optimization-based: 60.6 (+29%)</title></rect><text x="126.0" y="94.0" dominant-baseline="central" class="hb-val">60.6<tspan dx="5" class="hb-rel">(+29%)</tspan></text></svg><a class="hs-jump" href="#benchmarks" data-jump-btab="long">Full results &darr;</a></div><div class="hs-card"><div class="hs-card-top"><span class="hs-title">Dense geometry (TDX)</span><span class="hs-metric">point-map inliers (%) &uarr; &middot; 17 baselines</span></div><svg class="hb-svg" viewBox="0 0 264 118" role="img" aria-label="Dense geometry (TDX)"><line x1="6.0" y1="4.0" x2="6.0" y2="80.0" class="hb-axis"/><rect x="6.0" y="8.0" width="146.00" height="16.0" rx="3" fill="#D62839"><title>LoopMap: 64.9</title></rect><text x="159.0" y="16.0" dominant-baseline="central" class="hb-lm">64.9</text><rect x="6.0" y="34.0" width="84.36" height="16.0" rx="3" fill="#8CC0EC"><title>VGGT-Ω: 37.5 (+73%)</title></rect><text x="97.4" y="42.0" dominant-baseline="central" class="hb-val">37.5<tspan dx="5" class="hb-rel">(+73%)</tspan></text><rect x="6.0" y="60.0" width="94.71" height="16.0" rx="3" fill="#3B76B8"><title>Best feedforward: 42.1 (+54%)</title></rect><text x="107.7" y="68.0" dominant-baseline="central" class="hb-val">42.1<tspan dx="5" class="hb-rel">(+54%)</tspan></text></svg><a class="hs-jump" href="#benchmarks" data-jump-btab="tdx">Full results &darr;</a></div><div class="hs-card"><div class="hs-card-top"><span class="hs-title">SLAM (9 datasets, up to 18K views)</span><span class="hs-metric">mean rank &darr; &middot; 11 baselines</span></div><svg class="hb-svg" viewBox="0 0 264 118" role="img" aria-label="SLAM (9 datasets, up to 18K views)"><line x1="202.0" y1="6.0" x2="202.0" y2="94.0" class="rk-guide"/><line x1="10.0" y1="94.0" x2="202.0" y2="94.0" class="hb-axis"/><line x1="10.0" y1="91.0" x2="10.0" y2="97.0" class="hb-axis"/><text x="10.0" y="107.0" text-anchor="middle" class="rk-tick">#7</text><line x1="106.0" y1="91.0" x2="106.0" y2="97.0" class="hb-axis"/><text x="106.0" y="107.0" text-anchor="middle" class="rk-tick">#4</text><line x1="202.0" y1="91.0" x2="202.0" y2="97.0" class="hb-axis"/><text x="202.0" y="107.0" text-anchor="middle" class="rk-tick rk-tick-best">#1</text><line x1="10.0" y1="14.0" x2="202.0" y2="14.0" class="rk-track"/><line x1="10.0" y1="14.0" x2="184.08" y2="14.0" stroke="#D62839" stroke-width="5" stroke-linecap="round"><title>LoopMap: 1.56</title></line><circle cx="184.08" cy="14.0" r="6.2" fill="#D62839" class="rk-dot"><title>LoopMap: 1.56</title></circle><text x="213.0" y="14.0" dominant-baseline="central" class="hb-lm">1.56</text><line x1="10.0" y1="36.0" x2="202.0" y2="36.0" class="rk-track"/><line x1="10.0" y1="36.0" x2="63.44" y2="36.0" stroke="#8CC0EC" stroke-width="5" stroke-linecap="round"><title>VGGT-Ω (*AMB3R-SLAM): 5.33*</title></line><circle cx="63.44" cy="36.0" r="5.2" fill="#8CC0EC" class="rk-dot"><title>VGGT-Ω (*AMB3R-SLAM): 5.33*</title></circle><text x="213.0" y="36.0" dominant-baseline="central" class="hb-val">5.33*</text><line x1="10.0" y1="58.0" x2="202.0" y2="58.0" class="rk-track"/><line x1="10.0" y1="58.0" x2="31.44" y2="58.0" stroke="#3B76B8" stroke-width="5" stroke-linecap="round"><title>Best feedforward (π⁴): 6.33</title></line><circle cx="31.44" cy="58.0" r="5.2" fill="#3B76B8" class="rk-dot"><title>Best feedforward (π⁴): 6.33</title></circle><text x="213.0" y="58.0" dominant-baseline="central" class="hb-val">6.33</text><line x1="10.0" y1="80.0" x2="202.0" y2="80.0" class="rk-track"/><line x1="10.0" y1="80.0" x2="120.08" y2="80.0" stroke="#164D96" stroke-width="5" stroke-linecap="round"><title>Best optimization-based (Xtream): 3.56</title></line><circle cx="120.08" cy="80.0" r="5.2" fill="#164D96" class="rk-dot"><title>Best optimization-based (Xtream): 3.56</title></circle><text x="213.0" y="80.0" dominant-baseline="central" class="hb-val">3.56</text></svg><a class="hs-jump" href="#benchmarks" data-jump-btab="slam">Full results &darr;</a></div>
+    </div>
+    <div class="hs-bars-band">
+      <div class="hs-bars-scroll">
+        <svg class="bc-svg" viewBox="0 0 1096 224" role="img" aria-label="Pose AUC@5 across all 23 benchmark datasets and Mean"><rect x="1005.24" y="26.83" width="80.76" height="147.17" class="bc-mean-bg"/><text x="40.00" y="174.00" text-anchor="end" dominant-baseline="central" class="bc-ytick">0</text><line x1="48.00" y1="137.21" x2="1086.00" y2="137.21" class="bc-grid"/><text x="40.00" y="137.21" text-anchor="end" dominant-baseline="central" class="bc-ytick">25</text><line x1="48.00" y1="100.42" x2="1086.00" y2="100.42" class="bc-grid"/><text x="40.00" y="100.42" text-anchor="end" dominant-baseline="central" class="bc-ytick">50</text><line x1="48.00" y1="63.62" x2="1086.00" y2="63.62" class="bc-grid"/><text x="40.00" y="63.62" text-anchor="end" dominant-baseline="central" class="bc-ytick">75</text><line x1="48.00" y1="26.83" x2="1086.00" y2="26.83" class="bc-grid"/><text x="40.00" y="26.83" text-anchor="end" dominant-baseline="central" class="bc-ytick">100</text><text x="14" y="96.0" text-anchor="middle" dominant-baseline="central" transform="rotate(-90 14 96.0)" class="bc-ylabel">Pose AUC@5&deg;</text><line x1="1003.19" y1="26.83" x2="1003.19" y2="174.00" class="bc-sep"/><path d="M57.09,174.00 V38.79 Q57.09,36.59 59.29,36.59 H60.48 Q62.68,36.59 62.68,38.79 V174.00 Z" fill="#D62839"><title>DTU — LoopMap (ours): 93.4</title></path><text x="59.89" y="33.09" text-anchor="middle" class="bc-v-lm">93</text><path d="M63.45,174.00 V49.81 Q63.45,47.61 65.65,47.61 H66.84 Q69.04,47.61 69.04,49.81 V174.00 Z" fill="#8CC0EC"><title>DTU — VGGT-Ω (*AMB3R-SLAM): 85.9</title></path><path d="M69.80,174.00 V41.76 Q69.80,39.56 72.00,39.56 H73.19 Q75.39,39.56 75.39,41.76 V174.00 Z" fill="#629AD4"><title>DTU — COLMAP: 91.3</title></path><path d="M76.16,174.00 V41.75 Q76.16,39.55 78.36,39.55 H79.55 Q81.75,39.55 81.75,41.75 V174.00 Z" fill="#3B76B8"><title>DTU — Best feedforward: 91.4</title></path><path d="M82.51,174.00 V41.76 Q82.51,39.56 84.71,39.56 H85.90 Q88.10,39.56 88.10,41.76 V174.00 Z" fill="#164D96"><title>DTU — Best optimization-based: 91.3</title></path><text x="72.60" y="190.00" text-anchor="middle" class="bc-xlabel">DTU</text><path d="M98.09,174.00 V39.10 Q98.09,36.90 100.29,36.90 H101.48 Q103.68,36.90 103.68,39.10 V174.00 Z" fill="#D62839"><title>SMERF — LoopMap (ours): 93.2</title></path><text x="100.88" y="33.40" text-anchor="middle" class="bc-v-lm">93</text><path d="M104.44,174.00 V97.30 Q104.44,95.10 106.64,95.10 H107.83 Q110.03,95.10 110.03,97.30 V174.00 Z" fill="#8CC0EC"><title>SMERF — VGGT-Ω (*AMB3R-SLAM): 53.6</title></path><path d="M110.80,174.00 V43.47 Q110.80,41.27 113.00,41.27 H114.19 Q116.39,41.27 116.39,43.47 V174.00 Z" fill="#629AD4"><title>SMERF — COLMAP: 90.2</title></path><path d="M117.15,174.00 V68.21 Q117.15,66.01 119.35,66.01 H120.54 Q122.74,66.01 122.74,68.21 V174.00 Z" fill="#3B76B8"><title>SMERF — Best feedforward: 73.4</title></path><path d="M123.51,174.00 V41.62 Q123.51,39.42 125.71,39.42 H126.90 Q129.10,39.42 129.10,41.62 V174.00 Z" fill="#164D96"><title>SMERF — Best optimization-based: 91.4</title></path><text x="113.59" y="206.00" text-anchor="middle" class="bc-xlabel">SMERF</text><path d="M139.08,174.00 V39.89 Q139.08,37.69 141.28,37.69 H142.48 Q144.68,37.69 144.68,39.89 V174.00 Z" fill="#D62839"><title>N-RGBD — LoopMap (ours): 92.6</title></path><text x="141.88" y="34.19" text-anchor="middle" class="bc-v-lm">93</text><path d="M145.44,174.00 V56.93 Q145.44,54.73 147.64,54.73 H148.83 Q151.03,54.73 151.03,56.93 V174.00 Z" fill="#8CC0EC"><title>N-RGBD — VGGT-Ω (*AMB3R-SLAM): 81.0</title></path><path d="M151.79,174.00 V81.17 Q151.79,78.97 153.99,78.97 H155.18 Q157.38,78.97 157.38,81.17 V174.00 Z" fill="#629AD4"><title>N-RGBD — COLMAP: 64.6</title></path><path d="M158.15,174.00 V56.34 Q158.15,54.14 160.35,54.14 H161.54 Q163.74,54.14 163.74,56.34 V174.00 Z" fill="#3B76B8"><title>N-RGBD — Best feedforward: 81.4</title></path><path d="M164.50,174.00 V61.01 Q164.50,58.81 166.70,58.81 H167.89 Q170.09,58.81 170.09,61.01 V174.00 Z" fill="#164D96"><title>N-RGBD — Best optimization-based: 78.3</title></path><text x="154.59" y="190.00" text-anchor="middle" class="bc-xlabel">N-RGBD</text><path d="M180.08,174.00 V41.57 Q180.08,39.37 182.28,39.37 H183.47 Q185.67,39.37 185.67,41.57 V174.00 Z" fill="#D62839"><title>ETH3D — LoopMap (ours): 91.5</title></path><text x="182.87" y="35.87" text-anchor="middle" class="bc-v-lm">91</text><path d="M186.43,174.00 V64.70 Q186.43,62.50 188.63,62.50 H189.82 Q192.02,62.50 192.02,64.70 V174.00 Z" fill="#8CC0EC"><title>ETH3D — VGGT-Ω (*AMB3R-SLAM): 75.8</title></path><path d="M192.79,174.00 V46.28 Q192.79,44.08 194.99,44.08 H196.18 Q198.38,44.08 198.38,46.28 V174.00 Z" fill="#629AD4"><title>ETH3D — COLMAP: 88.3</title></path><path d="M199.14,174.00 V64.70 Q199.14,62.50 201.34,62.50 H202.53 Q204.73,62.50 204.73,64.70 V174.00 Z" fill="#3B76B8"><title>ETH3D — Best feedforward: 75.8</title></path><path d="M205.50,174.00 V46.28 Q205.50,44.08 207.70,44.08 H208.89 Q211.09,44.08 211.09,46.28 V174.00 Z" fill="#164D96"><title>ETH3D — Best optimization-based: 88.3</title></path><text x="195.58" y="206.00" text-anchor="middle" class="bc-xlabel">ETH3D</text><path d="M221.07,174.00 V42.32 Q221.07,40.12 223.27,40.12 H224.47 Q226.67,40.12 226.67,42.32 V174.00 Z" fill="#D62839"><title>Panoptic — LoopMap (ours): 91.0</title></path><text x="223.87" y="36.62" text-anchor="middle" class="bc-v-lm">91</text><path d="M227.43,174.00 V120.09 Q227.43,117.89 229.63,117.89 H230.82 Q233.02,117.89 233.02,120.09 V174.00 Z" fill="#8CC0EC"><title>Panoptic — VGGT-Ω (*AMB3R-SLAM): 38.1</title></path><path d="M233.78,174.00 V89.84 Q233.78,87.64 235.98,87.64 H237.17 Q239.37,87.64 239.37,89.84 V174.00 Z" fill="#629AD4"><title>Panoptic — COLMAP: 58.7</title></path><path d="M240.14,174.00 V63.12 Q240.14,60.92 242.34,60.92 H243.53 Q245.73,60.92 245.73,63.12 V174.00 Z" fill="#3B76B8"><title>Panoptic — Best feedforward: 76.8</title></path><path d="M246.49,174.00 V89.84 Q246.49,87.64 248.69,87.64 H249.88 Q252.08,87.64 252.08,89.84 V174.00 Z" fill="#164D96"><title>Panoptic — Best optimization-based: 58.7</title></path><text x="236.58" y="190.00" text-anchor="middle" class="bc-xlabel">Panoptic</text><path d="M262.07,174.00 V43.16 Q262.07,40.96 264.27,40.96 H265.46 Q267.66,40.96 267.66,43.16 V174.00 Z" fill="#D62839"><title>ETH3D Test — LoopMap (ours): 90.4</title></path><text x="264.86" y="37.46" text-anchor="middle" class="bc-v-lm">90</text><path d="M268.42,174.00 V75.56 Q268.42,73.36 270.62,73.36 H271.82 Q274.02,73.36 274.02,75.56 V174.00 Z" fill="#8CC0EC"><title>ETH3D Test — VGGT-Ω (*AMB3R-SLAM): 68.4</title></path><path d="M274.78,174.00 V47.77 Q274.78,45.57 276.98,45.57 H278.17 Q280.37,45.57 280.37,47.77 V174.00 Z" fill="#629AD4"><title>ETH3D Test — COLMAP: 87.3</title></path><path d="M281.13,174.00 V63.93 Q281.13,61.73 283.33,61.73 H284.52 Q286.72,61.73 286.72,63.93 V174.00 Z" fill="#3B76B8"><title>ETH3D Test — Best feedforward: 76.3</title></path><path d="M287.49,174.00 V44.14 Q287.49,41.94 289.69,41.94 H290.88 Q293.08,41.94 293.08,44.14 V174.00 Z" fill="#164D96"><title>ETH3D Test — Best optimization-based: 89.7</title></path><text x="277.57" y="206.00" text-anchor="middle" class="bc-xlabel">ETH3D Test</text><path d="M303.06,174.00 V43.94 Q303.06,41.74 305.26,41.74 H306.46 Q308.66,41.74 308.66,43.94 V174.00 Z" fill="#D62839"><title>DL3DV — LoopMap (ours): 89.9</title></path><text x="305.86" y="38.24" text-anchor="middle" class="bc-v-lm">90</text><path d="M309.42,174.00 V56.26 Q309.42,54.06 311.62,54.06 H312.81 Q315.01,54.06 315.01,56.26 V174.00 Z" fill="#8CC0EC"><title>DL3DV — VGGT-Ω (*AMB3R-SLAM): 81.5</title></path><path d="M315.77,174.00 V51.44 Q315.77,49.24 317.97,49.24 H319.16 Q321.36,49.24 321.36,51.44 V174.00 Z" fill="#629AD4"><title>DL3DV — COLMAP: 84.8</title></path><path d="M322.13,174.00 V52.34 Q322.13,50.14 324.33,50.14 H325.52 Q327.72,50.14 327.72,52.34 V174.00 Z" fill="#3B76B8"><title>DL3DV — Best feedforward: 84.2</title></path><path d="M328.48,174.00 V46.84 Q328.48,44.64 330.68,44.64 H331.87 Q334.07,44.64 334.07,46.84 V174.00 Z" fill="#164D96"><title>DL3DV — Best optimization-based: 87.9</title></path><text x="318.57" y="190.00" text-anchor="middle" class="bc-xlabel">DL3DV</text><path d="M344.06,174.00 V44.64 Q344.06,42.44 346.26,42.44 H347.45 Q349.65,42.44 349.65,44.64 V174.00 Z" fill="#D62839"><title>ScanNet++ — LoopMap (ours): 89.4</title></path><text x="346.86" y="38.94" text-anchor="middle" class="bc-v-lm">89</text><path d="M350.41,174.00 V141.37 Q350.41,139.17 352.61,139.17 H353.81 Q356.01,139.17 356.01,141.37 V174.00 Z" fill="#8CC0EC"><title>ScanNet++ — VGGT-Ω (*AMB3R-SLAM): 23.7</title></path><path d="M356.77,174.00 V55.70 Q356.77,53.50 358.97,53.50 H360.16 Q362.36,53.50 362.36,55.70 V174.00 Z" fill="#629AD4"><title>ScanNet++ — COLMAP: 81.9</title></path><path d="M363.12,174.00 V66.07 Q363.12,63.87 365.32,63.87 H366.51 Q368.71,63.87 368.71,66.07 V174.00 Z" fill="#3B76B8"><title>ScanNet++ — Best feedforward: 74.8</title></path><path d="M369.48,174.00 V55.70 Q369.48,53.50 371.68,53.50 H372.87 Q375.07,53.50 375.07,55.70 V174.00 Z" fill="#164D96"><title>ScanNet++ — Best optimization-based: 81.9</title></path><text x="359.56" y="206.00" text-anchor="middle" class="bc-xlabel">ScanNet++</text><path d="M385.05,174.00 V50.51 Q385.05,48.31 387.25,48.31 H388.45 Q390.65,48.31 390.65,50.51 V174.00 Z" fill="#D62839"><title>RE10K — LoopMap (ours): 85.4</title></path><text x="387.85" y="44.81" text-anchor="middle" class="bc-v-lm">85</text><path d="M391.41,174.00 V71.46 Q391.41,69.26 393.61,69.26 H394.80 Q397.00,69.26 397.00,71.46 V174.00 Z" fill="#8CC0EC"><title>RE10K — VGGT-Ω (*AMB3R-SLAM): 71.2</title></path><path d="M397.76,174.00 V107.50 Q397.76,105.30 399.96,105.30 H401.16 Q403.36,105.30 403.36,107.50 V174.00 Z" fill="#629AD4"><title>RE10K — COLMAP: 46.7</title></path><path d="M404.12,174.00 V60.64 Q404.12,58.44 406.32,58.44 H407.51 Q409.71,58.44 409.71,60.64 V174.00 Z" fill="#3B76B8"><title>RE10K — Best feedforward: 78.5</title></path><path d="M410.47,174.00 V66.35 Q410.47,64.15 412.67,64.15 H413.86 Q416.06,64.15 416.06,66.35 V174.00 Z" fill="#164D96"><title>RE10K — Best optimization-based: 74.6</title></path><text x="400.56" y="190.00" text-anchor="middle" class="bc-xlabel">RE10K</text><path d="M426.05,174.00 V51.20 Q426.05,49.00 428.25,49.00 H429.44 Q431.64,49.00 431.64,51.20 V174.00 Z" fill="#D62839"><title>TAv2 WB — LoopMap (ours): 84.9</title></path><text x="428.85" y="45.50" text-anchor="middle" class="bc-v-lm">85</text><path d="M432.40,174.00 V147.87 Q432.40,145.67 434.60,145.67 H435.80 Q438.00,145.67 438.00,147.87 V174.00 Z" fill="#8CC0EC"><title>TAv2 WB — VGGT-Ω (*AMB3R-SLAM): 19.3</title></path><path d="M438.76,174.00 V113.04 Q438.76,110.84 440.96,110.84 H442.15 Q444.35,110.84 444.35,113.04 V174.00 Z" fill="#629AD4"><title>TAv2 WB — COLMAP: 42.9</title></path><path d="M445.11,174.00 V123.31 Q445.11,121.11 447.31,121.11 H448.50 Q450.70,121.11 450.70,123.31 V174.00 Z" fill="#3B76B8"><title>TAv2 WB — Best feedforward: 35.9</title></path><path d="M451.47,174.00 V113.04 Q451.47,110.84 453.67,110.84 H454.86 Q457.06,110.84 457.06,113.04 V174.00 Z" fill="#164D96"><title>TAv2 WB — Best optimization-based: 42.9</title></path><text x="441.55" y="206.00" text-anchor="middle" class="bc-xlabel">TAv2 WB</text><path d="M467.05,174.00 V51.97 Q467.05,49.77 469.25,49.77 H470.44 Q472.64,49.77 472.64,51.97 V174.00 Z" fill="#D62839"><title>TartanAir — LoopMap (ours): 84.4</title></path><text x="469.84" y="46.27" text-anchor="middle" class="bc-v-lm">84</text><path d="M473.40,174.00 V156.89 Q473.40,154.69 475.60,154.69 H476.79 Q478.99,154.69 478.99,156.89 V174.00 Z" fill="#8CC0EC"><title>TartanAir — VGGT-Ω (*AMB3R-SLAM): 13.1</title></path><path d="M479.75,174.00 V119.84 Q479.75,117.64 481.95,117.64 H483.15 Q485.35,117.64 485.35,119.84 V174.00 Z" fill="#629AD4"><title>TartanAir — COLMAP: 38.3</title></path><path d="M486.11,174.00 V124.24 Q486.11,122.04 488.31,122.04 H489.50 Q491.70,122.04 491.70,124.24 V174.00 Z" fill="#3B76B8"><title>TartanAir — Best feedforward: 35.3</title></path><path d="M492.46,174.00 V115.18 Q492.46,112.98 494.66,112.98 H495.85 Q498.05,112.98 498.05,115.18 V174.00 Z" fill="#164D96"><title>TartanAir — Best optimization-based: 41.5</title></path><text x="482.55" y="190.00" text-anchor="middle" class="bc-xlabel">TartanAir</text><path d="M508.04,174.00 V53.29 Q508.04,51.09 510.24,51.09 H511.43 Q513.63,51.09 513.63,53.29 V174.00 Z" fill="#D62839"><title>CroCoDL — LoopMap (ours): 83.5</title></path><text x="510.84" y="47.59" text-anchor="middle" class="bc-v-lm">84</text><path d="M514.39,174.00 V102.70 Q514.39,100.50 516.59,100.50 H517.79 Q519.99,100.50 519.99,102.70 V174.00 Z" fill="#8CC0EC"><title>CroCoDL — VGGT-Ω (*AMB3R-SLAM): 49.9</title></path><path d="M520.75,174.00 V73.47 Q520.75,71.27 522.95,71.27 H524.14 Q526.34,71.27 526.34,73.47 V174.00 Z" fill="#629AD4"><title>CroCoDL — COLMAP: 69.8</title></path><path d="M527.10,174.00 V83.15 Q527.10,80.95 529.30,80.95 H530.50 Q532.70,80.95 532.70,83.15 V174.00 Z" fill="#3B76B8"><title>CroCoDL — Best feedforward: 63.2</title></path><path d="M533.46,174.00 V61.96 Q533.46,59.76 535.66,59.76 H536.85 Q539.05,59.76 539.05,61.96 V174.00 Z" fill="#164D96"><title>CroCoDL — Best optimization-based: 77.6</title></path><text x="523.55" y="206.00" text-anchor="middle" class="bc-xlabel">CroCoDL</text><path d="M549.04,174.00 V58.33 Q549.04,56.13 551.24,56.13 H552.43 Q554.63,56.13 554.63,58.33 V174.00 Z" fill="#D62839"><title>TartanGnd — LoopMap (ours): 80.1</title></path><text x="551.83" y="52.63" text-anchor="middle" class="bc-v-lm">80</text><path d="M555.39,174.00 V146.76 Q555.39,144.56 557.59,144.56 H558.78 Q560.98,144.56 560.98,146.76 V174.00 Z" fill="#8CC0EC"><title>TartanGnd — VGGT-Ω (*AMB3R-SLAM): 20.0</title></path><path d="M561.74,174.00 V135.63 Q561.74,133.43 563.94,133.43 H565.14 Q567.34,133.43 567.34,135.63 V174.00 Z" fill="#629AD4"><title>TartanGnd — COLMAP: 27.6</title></path><path d="M568.10,174.00 V136.94 Q568.10,134.74 570.30,134.74 H571.49 Q573.69,134.74 573.69,136.94 V174.00 Z" fill="#3B76B8"><title>TartanGnd — Best feedforward: 26.7</title></path><path d="M574.45,174.00 V135.63 Q574.45,133.43 576.65,133.43 H577.84 Q580.04,133.43 580.04,135.63 V174.00 Z" fill="#164D96"><title>TartanGnd — Best optimization-based: 27.6</title></path><text x="564.54" y="190.00" text-anchor="middle" class="bc-xlabel">TartanGnd</text><path d="M590.03,174.00 V59.42 Q590.03,57.22 592.23,57.22 H593.42 Q595.62,57.22 595.62,59.42 V174.00 Z" fill="#D62839"><title>OmniWorld — LoopMap (ours): 79.3</title></path><text x="592.83" y="53.72" text-anchor="middle" class="bc-v-lm">79</text><path d="M596.39,174.00 V62.93 Q596.39,60.73 598.59,60.73 H599.78 Q601.98,60.73 601.98,62.93 V174.00 Z" fill="#8CC0EC"><title>OmniWorld — VGGT-Ω (*AMB3R-SLAM): 77.0</title></path><path d="M602.74,174.00 V121.58 Q602.74,119.38 604.94,119.38 H606.13 Q608.33,119.38 608.33,121.58 V174.00 Z" fill="#629AD4"><title>OmniWorld — COLMAP: 37.1</title></path><path d="M609.09,174.00 V62.82 Q609.09,60.62 611.29,60.62 H612.49 Q614.69,60.62 614.69,62.82 V174.00 Z" fill="#3B76B8"><title>OmniWorld — Best feedforward: 77.0</title></path><path d="M615.45,174.00 V75.42 Q615.45,73.22 617.65,73.22 H618.84 Q621.04,73.22 621.04,75.42 V174.00 Z" fill="#164D96"><title>OmniWorld — Best optimization-based: 68.5</title></path><text x="605.54" y="206.00" text-anchor="middle" class="bc-xlabel">OmniWorld</text><path d="M631.03,174.00 V62.92 Q631.03,60.72 633.23,60.72 H634.42 Q636.62,60.72 636.62,62.92 V174.00 Z" fill="#D62839"><title>Sintel — LoopMap (ours): 77.0</title></path><text x="633.82" y="57.22" text-anchor="middle" class="bc-v-lm">77</text><path d="M637.38,174.00 V89.87 Q637.38,87.67 639.58,87.67 H640.77 Q642.97,87.67 642.97,89.87 V174.00 Z" fill="#8CC0EC"><title>Sintel — VGGT-Ω (*AMB3R-SLAM): 58.7</title></path><path d="M643.73,174.00 V140.10 Q643.73,137.90 645.93,137.90 H647.13 Q649.33,137.90 649.33,140.10 V174.00 Z" fill="#629AD4"><title>Sintel — COLMAP: 24.5</title></path><path d="M650.09,174.00 V85.47 Q650.09,83.27 652.29,83.27 H653.48 Q655.68,83.27 655.68,85.47 V174.00 Z" fill="#3B76B8"><title>Sintel — Best feedforward: 61.6</title></path><path d="M656.44,174.00 V93.18 Q656.44,90.98 658.64,90.98 H659.84 Q662.04,90.98 662.04,93.18 V174.00 Z" fill="#164D96"><title>Sintel — Best optimization-based: 56.4</title></path><text x="646.53" y="190.00" text-anchor="middle" class="bc-xlabel">Sintel</text><path d="M672.02,174.00 V67.24 Q672.02,65.04 674.22,65.04 H675.41 Q677.61,65.04 677.61,67.24 V174.00 Z" fill="#D62839"><title>EuRoC — LoopMap (ours): 74.0</title></path><text x="674.82" y="61.54" text-anchor="middle" class="bc-v-lm">74</text><path d="M678.38,174.00 V88.91 Q678.38,86.71 680.58,86.71 H681.77 Q683.97,86.71 683.97,88.91 V174.00 Z" fill="#8CC0EC"><title>EuRoC — VGGT-Ω (*AMB3R-SLAM): 59.3</title></path><path d="M684.73,174.00 V78.39 Q684.73,76.19 686.93,76.19 H688.12 Q690.32,76.19 690.32,78.39 V174.00 Z" fill="#629AD4"><title>EuRoC — COLMAP: 66.5</title></path><path d="M691.08,174.00 V84.25 Q691.08,82.05 693.28,82.05 H694.48 Q696.68,82.05 696.68,84.25 V174.00 Z" fill="#3B76B8"><title>EuRoC — Best feedforward: 62.5</title></path><path d="M697.44,174.00 V75.11 Q697.44,72.91 699.64,72.91 H700.83 Q703.03,72.91 703.03,75.11 V174.00 Z" fill="#164D96"><title>EuRoC — Best optimization-based: 68.7</title></path><text x="687.53" y="206.00" text-anchor="middle" class="bc-xlabel">EuRoC</text><path d="M713.02,174.00 V69.63 Q713.02,67.43 715.22,67.43 H716.41 Q718.61,67.43 718.61,69.63 V174.00 Z" fill="#D62839"><title>CroCoDL-M — LoopMap (ours): 72.4</title></path><text x="715.81" y="63.93" text-anchor="middle" class="bc-v-lm">72</text><path d="M719.37,174.00 V160.27 Q719.37,158.07 721.57,158.07 H722.76 Q724.96,158.07 724.96,160.27 V174.00 Z" fill="#8CC0EC"><title>CroCoDL-M — VGGT-Ω (*AMB3R-SLAM): 10.8</title></path><path d="M725.73,174.00 V74.34 Q725.73,72.14 727.93,72.14 H729.12 Q731.32,72.14 731.32,74.34 V174.00 Z" fill="#629AD4"><title>CroCoDL-M — COLMAP: 69.2</title></path><path d="M732.08,174.00 V117.84 Q732.08,115.64 734.28,115.64 H735.47 Q737.67,115.64 737.67,117.84 V174.00 Z" fill="#3B76B8"><title>CroCoDL-M — Best feedforward: 39.7</title></path><path d="M738.43,174.00 V74.34 Q738.43,72.14 740.63,72.14 H741.83 Q744.03,72.14 744.03,74.34 V174.00 Z" fill="#164D96"><title>CroCoDL-M — Best optimization-based: 69.2</title></path><text x="728.52" y="190.00" text-anchor="middle" class="bc-xlabel">CroCoDL-M</text><path d="M754.01,174.00 V72.00 Q754.01,69.80 756.21,69.80 H757.40 Q759.60,69.80 759.60,72.00 V174.00 Z" fill="#D62839"><title>DyCheck — LoopMap (ours): 70.8</title></path><text x="756.81" y="66.30" text-anchor="middle" class="bc-v-lm">71</text><path d="M760.37,174.00 V88.47 Q760.37,86.27 762.57,86.27 H763.76 Q765.96,86.27 765.96,88.47 V174.00 Z" fill="#8CC0EC"><title>DyCheck — VGGT-Ω (*AMB3R-SLAM): 59.6</title></path><path d="M766.72,174.00 V105.91 Q766.72,103.71 768.92,103.71 H770.11 Q772.31,103.71 772.31,105.91 V174.00 Z" fill="#629AD4"><title>DyCheck — COLMAP: 47.8</title></path><path d="M773.07,174.00 V86.82 Q773.07,84.62 775.27,84.62 H776.47 Q778.67,84.62 778.67,86.82 V174.00 Z" fill="#3B76B8"><title>DyCheck — Best feedforward: 60.7</title></path><path d="M779.43,174.00 V82.00 Q779.43,79.80 781.63,79.80 H782.82 Q785.02,79.80 785.02,82.00 V174.00 Z" fill="#164D96"><title>DyCheck — Best optimization-based: 64.0</title></path><text x="769.52" y="206.00" text-anchor="middle" class="bc-xlabel">DyCheck</text><path d="M795.01,174.00 V72.19 Q795.01,69.99 797.21,69.99 H798.40 Q800.60,69.99 800.60,72.19 V174.00 Z" fill="#D62839"><title>KITTI — LoopMap (ours): 70.7</title></path><text x="797.80" y="66.49" text-anchor="middle" class="bc-v-lm">71</text><path d="M801.36,174.00 V110.71 Q801.36,108.51 803.56,108.51 H804.75 Q806.95,108.51 806.95,110.71 V174.00 Z" fill="#8CC0EC"><title>KITTI — VGGT-Ω (*AMB3R-SLAM): 44.5</title></path><path d="M807.72,174.00 V98.08 Q807.72,95.88 809.92,95.88 H811.11 Q813.31,95.88 813.31,98.08 V174.00 Z" fill="#629AD4"><title>KITTI — COLMAP: 53.1</title></path><path d="M814.07,174.00 V110.71 Q814.07,108.51 816.27,108.51 H817.46 Q819.66,108.51 819.66,110.71 V174.00 Z" fill="#3B76B8"><title>KITTI — Best feedforward: 44.5</title></path><path d="M820.42,174.00 V90.45 Q820.42,88.25 822.62,88.25 H823.82 Q826.02,88.25 826.02,90.45 V174.00 Z" fill="#164D96"><title>KITTI — Best optimization-based: 58.3</title></path><text x="810.51" y="190.00" text-anchor="middle" class="bc-xlabel">KITTI</text><path d="M836.00,174.00 V73.00 Q836.00,70.80 838.20,70.80 H839.39 Q841.59,70.80 841.59,73.00 V174.00 Z" fill="#D62839"><title>7-Scenes — LoopMap (ours): 70.1</title></path><text x="838.80" y="67.30" text-anchor="middle" class="bc-v-lm">70</text><path d="M842.36,174.00 V84.86 Q842.36,82.66 844.56,82.66 H845.75 Q847.95,82.66 847.95,84.86 V174.00 Z" fill="#8CC0EC"><title>7-Scenes — VGGT-Ω (*AMB3R-SLAM): 62.1</title></path><path d="M848.71,174.00 V75.32 Q848.71,73.12 850.91,73.12 H852.10 Q854.30,73.12 854.30,75.32 V174.00 Z" fill="#629AD4"><title>7-Scenes — COLMAP: 68.5</title></path><path d="M855.07,174.00 V84.06 Q855.07,81.86 857.27,81.86 H858.46 Q860.66,81.86 860.66,84.06 V174.00 Z" fill="#3B76B8"><title>7-Scenes — Best feedforward: 62.6</title></path><path d="M861.42,174.00 V75.32 Q861.42,73.12 863.62,73.12 H864.81 Q867.01,73.12 867.01,75.32 V174.00 Z" fill="#164D96"><title>7-Scenes — Best optimization-based: 68.5</title></path><text x="851.51" y="206.00" text-anchor="middle" class="bc-xlabel">7-Scenes</text><path d="M877.00,174.00 V82.15 Q877.00,79.95 879.20,79.95 H880.39 Q882.59,79.95 882.59,82.15 V174.00 Z" fill="#D62839"><title>VBR — LoopMap (ours): 63.9</title></path><text x="879.79" y="76.45" text-anchor="middle" class="bc-v-lm">64</text><path d="M883.35,174.00 V119.66 Q883.35,117.46 885.55,117.46 H886.74 Q888.94,117.46 888.94,119.66 V174.00 Z" fill="#8CC0EC"><title>VBR — VGGT-Ω (*AMB3R-SLAM): 38.4</title></path><path d="M889.71,174.00 V112.02 Q889.71,109.82 891.91,109.82 H893.10 Q895.30,109.82 895.30,112.02 V174.00 Z" fill="#629AD4"><title>VBR — COLMAP: 43.6</title></path><path d="M896.06,174.00 V111.43 Q896.06,109.23 898.26,109.23 H899.45 Q901.65,109.23 901.65,111.43 V174.00 Z" fill="#3B76B8"><title>VBR — Best feedforward: 44.0</title></path><path d="M902.42,174.00 V95.81 Q902.42,93.61 904.62,93.61 H905.81 Q908.01,93.61 908.01,95.81 V174.00 Z" fill="#164D96"><title>VBR — Best optimization-based: 54.6</title></path><text x="892.50" y="190.00" text-anchor="middle" class="bc-xlabel">VBR</text><path d="M917.99,174.00 V86.62 Q917.99,84.42 920.19,84.42 H921.38 Q923.58,84.42 923.58,86.62 V174.00 Z" fill="#D62839"><title>TUM Dyn. — LoopMap (ours): 60.9</title></path><text x="920.79" y="80.92" text-anchor="middle" class="bc-v-lm">61</text><path d="M924.35,174.00 V97.49 Q924.35,95.29 926.55,95.29 H927.74 Q929.94,95.29 929.94,97.49 V174.00 Z" fill="#8CC0EC"><title>TUM Dyn. — VGGT-Ω (*AMB3R-SLAM): 53.5</title></path><path d="M930.70,174.00 V122.92 Q930.70,120.72 932.90,120.72 H934.09 Q936.29,120.72 936.29,122.92 V174.00 Z" fill="#629AD4"><title>TUM Dyn. — COLMAP: 36.2</title></path><path d="M937.06,174.00 V87.66 Q937.06,85.46 939.26,85.46 H940.45 Q942.65,85.46 942.65,87.66 V174.00 Z" fill="#3B76B8"><title>TUM Dyn. — Best feedforward: 60.2</title></path><path d="M943.41,174.00 V107.03 Q943.41,104.83 945.61,104.83 H946.80 Q949.00,104.83 949.00,107.03 V174.00 Z" fill="#164D96"><title>TUM Dyn. — Best optimization-based: 47.0</title></path><text x="933.50" y="206.00" text-anchor="middle" class="bc-xlabel">TUM Dyn.</text><path d="M958.99,174.00 V123.10 Q958.99,120.90 961.19,120.90 H962.38 Q964.58,120.90 964.58,123.10 V174.00 Z" fill="#D62839"><title>LaMAR — LoopMap (ours): 36.1</title></path><text x="961.78" y="117.40" text-anchor="middle" class="bc-v-lm">36</text><path d="M965.34,174.00 V156.66 Q965.34,154.46 967.54,154.46 H968.73 Q970.93,154.46 970.93,156.66 V174.00 Z" fill="#8CC0EC"><title>LaMAR — VGGT-Ω (*AMB3R-SLAM): 13.3</title></path><path d="M971.70,174.00 V132.01 Q971.70,129.81 973.90,129.81 H975.09 Q977.29,129.81 977.29,132.01 V174.00 Z" fill="#629AD4"><title>LaMAR — COLMAP: 30.0</title></path><path d="M978.05,174.00 V149.68 Q978.05,147.48 980.25,147.48 H981.44 Q983.64,147.48 983.64,149.68 V174.00 Z" fill="#3B76B8"><title>LaMAR — Best feedforward: 18.0</title></path><path d="M984.41,174.00 V120.61 Q984.41,118.41 986.61,118.41 H987.80 Q990.00,118.41 990.00,120.61 V174.00 Z" fill="#164D96"><title>LaMAR — Best optimization-based: 37.8</title></path><text x="974.49" y="190.00" text-anchor="middle" class="bc-xlabel">LaMAR</text><path d="M1018.23,174.00 V59.43 Q1018.23,57.23 1020.43,57.23 H1025.98 Q1028.18,57.23 1028.18,59.43 V174.00 Z" fill="#D62839"><title>Mean — LoopMap (ours): 79.3</title></path><text x="1023.20" y="53.73" text-anchor="middle" class="bc-v-lm">79</text><path d="M1029.54,174.00 V102.07 Q1029.54,99.87 1031.74,99.87 H1037.29 Q1039.49,99.87 1039.49,102.07 V174.00 Z" fill="#8CC0EC"><title>Mean — VGGT-Ω (*AMB3R-SLAM): 50.4</title></path><text x="1034.51" y="96.37" text-anchor="middle" class="bc-v-vg">50</text><path d="M1040.85,174.00 V89.90 Q1040.85,87.70 1043.05,87.70 H1048.60 Q1050.80,87.70 1050.80,89.90 V174.00 Z" fill="#629AD4"><title>Mean — COLMAP: 58.6</title></path><text x="1045.82" y="84.20" text-anchor="middle" class="bc-v-base">59</text><path d="M1052.16,174.00 V86.33 Q1052.16,84.13 1054.36,84.13 H1059.91 Q1062.11,84.13 1062.11,86.33 V174.00 Z" fill="#3B76B8"><title>Mean — Best feedforward: 61.1</title></path><text x="1057.14" y="80.63" text-anchor="middle" class="bc-v-base">61</text><path d="M1063.47,174.00 V78.64 Q1063.47,76.44 1065.67,76.44 H1071.22 Q1073.42,76.44 1073.42,78.64 V174.00 Z" fill="#164D96"><title>Mean — Best optimization-based: 66.3</title></path><text x="1068.45" y="72.94" text-anchor="middle" class="bc-v-base">66</text><text x="1045.82" y="190.00" text-anchor="middle" class="bc-xlabel bc-xlabel-mean">Mean</text><line x1="48.00" y1="174.00" x2="1086.00" y2="174.00" class="bc-base"/></svg>
+      </div>
+      <div class="hs-legend" role="list" aria-label="Benchmark legend">
+        <span><i class="hsl-sw" style="background:#D62839"></i>LoopMap (ours)</span><span><i class="hsl-sw" style="background:#8CC0EC"></i>VGGT-Ω (*AMB3R-SLAM)</span><span><i class="hsl-sw" style="background:#629AD4"></i>COLMAP</span><span><i class="hsl-sw" style="background:#3B76B8"></i>Best feedforward</span><span><i class="hsl-sw" style="background:#164D96"></i>Best optimization-based</span>
+      </div>
+    </div>
+    <div class="widget-foot-center">
+      <p class="caption">Looping a pretrained feedforward model adds test-time compute where the problem needs it, enabling iterative refinement in latent space.</p>
+    </div>
+  </div>
+</section>
+
+
+<section class="wrap" id="abstract">
+  <div class="kicker">Overview</div>
+  <h2>Abstract</h2>
+  <p>Feedforward 3D reconstruction models predict cameras and geometry in a single pass: unlike optimization-based Structure-from-Motion, they cannot refine their estimates, and their accuracy drops on more difficult problems. We trace this degradation to their fixed depth: in a controlled study, trained transformers propagate pose information only locally through the graph of overlapping views, and the depth they need grows linearly with the view-graph radius.</p>
+  <p>We propose a simple, architecture-agnostic recipe that loops a pretrained feedforward model, adding depth at test time by reusing its weights and letting the model correct its own estimate, with the image encodings re-injected at every iteration as an anchor. Trained at random depths with the memory of a single pass, it stays stable far beyond its training horizon and adapts its iterations to each input.</p>
+  <p>Applied to VGGT-&Omega;, the recipe yields <strong>LoopMap</strong>, which outperforms all feedforward and optimization-based baselines in camera and geometry accuracy across 23 datasets, with margins that grow on hard view graphs and long sequences. Iterating improves accuracy even on the easiest view graphs and the same model also reconstructs scenes incrementally, hierarchically, or across sessions without being trained for it. We release model weights and code.</p>
+</section>
+
+<section class="wrap-wide" id="video">
+  <div class="kicker">Walkthrough</div>
+  <h2>Explainer video</h2>
+  <div class="widget">
+    <div class="video-wrap">
+      <video controls playsinline preload="metadata" crossorigin="anonymous" poster="assets/video_poster.jpg?v=r34925" src="assets/loopmap_explainer.mp4?v=r34925">
+        <track kind="subtitles" src="assets/loopmap_explainer.vtt?v=r34925" srclang="en" label="English">
+      </video>
+    </div>
+    <div class="widget-foot-center">
+      <p class="caption"><strong>LoopMap explainer video</strong> (7:33) &mdash; motivation, architecture, interactive refinements, and benchmark comparisons.</p>
+    </div>
+  </div>
+</section>
+
+<section class="wrap-wide" id="architecture">
+  <div class="kicker">Method</div>
+  <h2>Looping a feedforward transformer</h2>
+  <p class="lead">Reuse the same pretrained backbone across iterations with anchored image encodings, turning a single-pass predictor into a learned optimizer.</p>
+  <div class="flow">
+    <div class="flow-step">
+      <div class="card-num">01 &middot; Anchor</div>
+      <h4>Encode images once</h4>
+      <p>Compute DINOv3 patch tokens once per view and re-inject them at every loop iteration so the reconstruction stays anchored to image evidence.</p>
+    </div>
+    <div class="flow-arrow" aria-hidden="true">&rarr;</div>
+    <div class="flow-step">
+      <div class="card-num">02 &middot; Loop &amp; Refine</div>
+      <h4>Iterative latent correction</h4>
+      <p>Fuse the previous latent state with the anchored tokens through a single linear layer and pass again through the shared backbone weights.</p>
+    </div>
+    <div class="flow-arrow" aria-hidden="true">&rarr;</div>
+    <div class="flow-step">
+      <div class="card-num">03 &middot; Adaptive Stop</div>
+      <h4>Test-time compute allocation</h4>
+      <p>Stop automatically once the latent-token update falls below threshold &mdash; fast on easy scenes, deeper refinement on hard view graphs.</p>
+    </div>
+  </div>
+  <div class="widget">
+    <div class="fig-paper">
+      <img src="assets/loopmap_pipeline.png?v=r34925" alt="LoopMap architecture">
+    </div>
+  </div>
+</section>
+
+<section class="wrap-wide" id="reconstructions">
+  <div class="kicker">Qualitative results</div>
+  <h2 id="recon-intro">3D reconstructions</h2>
+  <p class="lead">Interactive comparisons of <strong>LoopMap</strong> (red cameras, loop iterations <i>K</i>&nbsp;=&nbsp;1&ndash;32) against <strong>VGGT-&Omega;</strong> (blue) and ground truth (charcoal).</p>
+  <div class="widget">
+    <div class="rc-gallery" id="recon-gallery">
+      <div class="rc-stage">
+        <div class="rc-empty"><b>Select a sequence below</b><span>Its 3D reconstruction loads when you click its card.</span></div>
+        <div class="rc-viewer" data-eid="lc-kitti-1024" hidden><div class="mv" data-mv="reconstruction/lc-kitti-1024" data-src="qualitative/assets/reconstruction/lc-kitti-1024.js?v=r34925" data-title="KITTI 00: 1,024 views" data-mb="74" data-bytes="73864447" data-height="540" data-autoload="false"></div></div><div class="rc-viewer" data-eid="lc-lamar-lin-512" hidden><div class="mv" data-mv="reconstruction/lc-lamar-lin-512" data-src="qualitative/assets/reconstruction/lc-lamar-lin-512.js?v=r34925" data-title="LaMAR LIN: phone video, 512 views" data-mb="73" data-bytes="73090520" data-height="540" data-autoload="false"></div></div><div class="rc-viewer" data-eid="lc-spires-christchurch-256" hidden><div class="mv" data-mv="reconstruction/lc-spires-christchurch-256" data-src="qualitative/assets/reconstruction/lc-spires-christchurch-256.js?v=r34925" data-title="Oxford Spires Christ Church 02: 256 views" data-mb="72" data-bytes="72326003" data-height="540" data-autoload="false"></div></div><div class="rc-viewer" data-eid="lc-smerf-berlin-128" hidden><div class="mv" data-mv="reconstruction/lc-smerf-berlin-128" data-src="qualitative/assets/reconstruction/lc-smerf-berlin-128.js?v=r34925" data-title="SMERF Berlin: 128 views" data-mb="70" data-bytes="69762362" data-height="540" data-autoload="false"></div></div><div class="rc-viewer" data-eid="lc-vbr-spagna-1024" hidden><div class="mv" data-mv="reconstruction/lc-vbr-spagna-1024" data-src="qualitative/assets/reconstruction/lc-vbr-spagna-1024.js?v=r34925" data-title="VBR Spagna: 1,024 views" data-mb="74" data-bytes="73578862" data-height="540" data-autoload="false"></div></div><div class="rc-viewer" data-eid="lc-lamar-hge-1024" hidden><div class="mv" data-mv="reconstruction/lc-lamar-hge-1024" data-src="qualitative/assets/reconstruction/lc-lamar-hge-1024.js?v=r34925" data-title="LaMAR HGE: 1,024 views" data-mb="66" data-bytes="65525565" data-height="540" data-autoload="false"></div></div>
+      </div>
+      <div class="rc-strip" role="group" aria-label="Sequences">
+        <button type="button" class="rc-card" data-eid="lc-kitti-1024" aria-pressed="false" title="KITTI 00: 1,024 views (74 MB)"><img src="assets/thumbs/lc-kitti-1024.jpg" alt="" loading="lazy"><span class="rc-pill">AUC@5 71.5</span><span class="rc-name">KITTI 00</span><span class="rc-views">1,024 views</span></button><button type="button" class="rc-card" data-eid="lc-lamar-lin-512" aria-pressed="false" title="LaMAR LIN: phone video, 512 views (73 MB)"><img src="assets/thumbs/lc-lamar-lin-512.jpg" alt="" loading="lazy"><span class="rc-pill">AUC@5 68.4</span><span class="rc-name">LaMAR LIN</span><span class="rc-views">512 views</span></button><button type="button" class="rc-card" data-eid="lc-spires-christchurch-256" aria-pressed="false" title="Oxford Spires Christ Church 02: 256 views (72 MB)"><img src="assets/thumbs/lc-spires-christchurch-256.jpg" alt="" loading="lazy"><span class="rc-pill">AUC@5 88.3</span><span class="rc-name">Oxford Spires</span><span class="rc-views">256 views</span></button><button type="button" class="rc-card" data-eid="lc-smerf-berlin-128" aria-pressed="false" title="SMERF Berlin: 128 views (70 MB)"><img src="assets/thumbs/lc-smerf-berlin-128.jpg" alt="" loading="lazy"><span class="rc-pill">AUC@5 94.0</span><span class="rc-name">SMERF Berlin</span><span class="rc-views">128 views</span></button><button type="button" class="rc-card" data-eid="lc-vbr-spagna-1024" aria-pressed="false" title="VBR Spagna: 1,024 views (74 MB)"><img src="assets/thumbs/lc-vbr-spagna-1024.jpg" alt="" loading="lazy"><span class="rc-pill">AUC@5 56.3</span><span class="rc-name">VBR Spagna</span><span class="rc-views">1,024 views</span></button><button type="button" class="rc-card" data-eid="lc-lamar-hge-1024" aria-pressed="false" title="LaMAR HGE: 1,024 views (66 MB)"><img src="assets/thumbs/lc-lamar-hge-1024.jpg" alt="" loading="lazy"><span class="rc-pill">AUC@5 65.6</span><span class="rc-name">LaMAR HGE</span><span class="rc-views">1,024 views</span></button>
+      </div>
+    </div>
+    <div class="widget-detail-body">
+      <div class="rc-detail" data-eid="lc-kitti-1024" hidden>
+<div class="detail-head"><h4 id="lc-kitti-1024">KITTI 00: 1,024 views</h4></div>
+<p class="caption"><strong>LoopMap</strong> recovers the street grid of the 3.7&nbsp;km drive; VGGT-&Omega; collapses it.</p>
+<figure class="table-fig" id="tab-lc-kitti-1024" data-metrics='{"1": ["87.84", "4.1", "41.6"], "2": ["16.35", "23.4", "82.7"], "4": ["2.65", "59.0", "93.0"], "6": ["2.08", "64.2", "93.9"], "8": ["2.35", "68.9", "94.6"], "10": ["2.18", "69.4", "94.7"], "12": ["2.20", "71.2", "95.0"], "14": ["2.21", "70.2", "94.9"], "16": ["2.07", "66.7", "94.3"], "18": ["1.92", "70.0", "94.8"], "20": ["2.00", "70.6", "94.9"], "22": ["2.41", "69.0", "94.7"], "24": ["2.29", "60.9", "93.3"], "26": ["2.29", "50.7", "91.6"], "28": ["2.27", "54.0", "92.2"], "30": ["2.27", "66.9", "94.3"], "32": ["2.19", "71.5", "95.1"]}'>
+<div class="table-wrap-inline"><table class="rtable"><thead><tr><th>Method</th><th>ATE (m) &darr;</th><th>AUC@5&deg; &uarr;</th><th>AUC@30&deg; &uarr;</th></tr></thead><tbody><tr class="ours lm-row"><td><span class="dot dot-ours"></span>LoopMap, <i>K</i>&nbsp;=&nbsp;<span class="lm-k">4</span></td><td>2.65</td><td>59.0</td><td>93.0</td></tr><tr><td><span class="dot dot-base"></span>VGGT-&Omega;</td><td>176.52</td><td>0.3</td><td>11.3</td></tr></tbody></table></div><details class="allk"><summary><svg class="chev" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg><span class="allk-lbl-closed">Show all <i>K</i> (1&ndash;32)</span><span class="allk-lbl-open">Hide all <i>K</i> (1&ndash;32)</span><span class="allk-count">17 passes</span></summary><div class="table-wrap-inline"><table class="rtable"><thead><tr><th>Budget</th><th>ATE (m) &darr;</th><th>AUC@5&deg; &uarr;</th><th>AUC@30&deg; &uarr;</th></tr></thead><tbody><tr data-k="1"><td><i>K</i>&nbsp;=&nbsp;1</td><td>87.84</td><td>4.1</td><td>41.6</td></tr><tr data-k="2"><td><i>K</i>&nbsp;=&nbsp;2</td><td>16.35</td><td>23.4</td><td>82.7</td></tr><tr data-k="4" class=current><td><i>K</i>&nbsp;=&nbsp;4</td><td>2.65</td><td>59.0</td><td>93.0</td></tr><tr data-k="6"><td><i>K</i>&nbsp;=&nbsp;6</td><td>2.08</td><td>64.2</td><td>93.9</td></tr><tr data-k="8"><td><i>K</i>&nbsp;=&nbsp;8</td><td>2.35</td><td>68.9</td><td>94.6</td></tr><tr data-k="10"><td><i>K</i>&nbsp;=&nbsp;10</td><td>2.18</td><td>69.4</td><td>94.7</td></tr><tr data-k="12"><td><i>K</i>&nbsp;=&nbsp;12</td><td>2.20</td><td>71.2</td><td>95.0</td></tr><tr data-k="14"><td><i>K</i>&nbsp;=&nbsp;14</td><td>2.21</td><td>70.2</td><td>94.9</td></tr><tr data-k="16"><td><i>K</i>&nbsp;=&nbsp;16</td><td>2.07</td><td>66.7</td><td>94.3</td></tr><tr data-k="18"><td><i>K</i>&nbsp;=&nbsp;18</td><td class=best-cell>1.92</td><td>70.0</td><td>94.8</td></tr><tr data-k="20"><td><i>K</i>&nbsp;=&nbsp;20</td><td>2.00</td><td>70.6</td><td>94.9</td></tr><tr data-k="22"><td><i>K</i>&nbsp;=&nbsp;22</td><td>2.41</td><td>69.0</td><td>94.7</td></tr><tr data-k="24"><td><i>K</i>&nbsp;=&nbsp;24</td><td>2.29</td><td>60.9</td><td>93.3</td></tr><tr data-k="26"><td><i>K</i>&nbsp;=&nbsp;26</td><td>2.29</td><td>50.7</td><td>91.6</td></tr><tr data-k="28"><td><i>K</i>&nbsp;=&nbsp;28</td><td>2.27</td><td>54.0</td><td>92.2</td></tr><tr data-k="30"><td><i>K</i>&nbsp;=&nbsp;30</td><td>2.27</td><td>66.9</td><td>94.3</td></tr><tr data-k="32"><td><i>K</i>&nbsp;=&nbsp;32</td><td>2.19</td><td class=best-cell>71.5</td><td class=best-cell>95.1</td></tr></tbody></table></div></details></figure></div><div class="rc-detail" data-eid="lc-lamar-lin-512" hidden>
+<div class="detail-head"><h4 id="lc-lamar-lin-512">LaMAR LIN: phone video, 512 views</h4></div>
+<p class="caption"><strong>LoopMap</strong> follows the 971&nbsp;m phone walk; VGGT-&Omega; folds the passages onto each other.</p>
+<figure class="table-fig" id="tab-lc-lamar-lin-512" data-metrics='{"1": ["18.25", "4.1", "33.2"], "2": ["7.67", "27.3", "78.3"], "4": ["5.92", "64.1", "89.1"], "6": ["1.19", "55.2", "89.8"], "8": ["4.77", "43.3", "87.6"], "10": ["4.71", "58.3", "90.3"], "12": ["4.47", "59.6", "90.6"], "14": ["3.27", "59.9", "91.2"], "16": ["1.31", "55.2", "91.8"], "18": ["2.13", "58.7", "91.6"], "20": ["0.91", "56.6", "92.5"], "22": ["0.59", "52.8", "92.0"], "24": ["0.61", "51.0", "91.7"], "26": ["0.61", "46.8", "91.0"], "28": ["0.50", "55.7", "92.5"], "30": ["0.49", "60.7", "93.3"], "32": ["0.53", "68.4", "94.7"]}'>
+<div class="table-wrap-inline"><table class="rtable"><thead><tr><th>Method</th><th>ATE (m) &darr;</th><th>AUC@5&deg; &uarr;</th><th>AUC@30&deg; &uarr;</th></tr></thead><tbody><tr class="ours lm-row"><td><span class="dot dot-ours"></span>LoopMap, <i>K</i>&nbsp;=&nbsp;<span class="lm-k">4</span></td><td>5.92</td><td>64.1</td><td>89.1</td></tr><tr><td><span class="dot dot-base"></span>VGGT-&Omega;</td><td>36.06</td><td>0.5</td><td>9.1</td></tr></tbody></table></div><details class="allk"><summary><svg class="chev" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg><span class="allk-lbl-closed">Show all <i>K</i> (1&ndash;32)</span><span class="allk-lbl-open">Hide all <i>K</i> (1&ndash;32)</span><span class="allk-count">17 passes</span></summary><div class="table-wrap-inline"><table class="rtable"><thead><tr><th>Budget</th><th>ATE (m) &darr;</th><th>AUC@5&deg; &uarr;</th><th>AUC@30&deg; &uarr;</th></tr></thead><tbody><tr data-k="1"><td><i>K</i>&nbsp;=&nbsp;1</td><td>18.25</td><td>4.1</td><td>33.2</td></tr><tr data-k="2"><td><i>K</i>&nbsp;=&nbsp;2</td><td>7.67</td><td>27.3</td><td>78.3</td></tr><tr data-k="4" class=current><td><i>K</i>&nbsp;=&nbsp;4</td><td>5.92</td><td>64.1</td><td>89.1</td></tr><tr data-k="6"><td><i>K</i>&nbsp;=&nbsp;6</td><td>1.19</td><td>55.2</td><td>89.8</td></tr><tr data-k="8"><td><i>K</i>&nbsp;=&nbsp;8</td><td>4.77</td><td>43.3</td><td>87.6</td></tr><tr data-k="10"><td><i>K</i>&nbsp;=&nbsp;10</td><td>4.71</td><td>58.3</td><td>90.3</td></tr><tr data-k="12"><td><i>K</i>&nbsp;=&nbsp;12</td><td>4.47</td><td>59.6</td><td>90.6</td></tr><tr data-k="14"><td><i>K</i>&nbsp;=&nbsp;14</td><td>3.27</td><td>59.9</td><td>91.2</td></tr><tr data-k="16"><td><i>K</i>&nbsp;=&nbsp;16</td><td>1.31</td><td>55.2</td><td>91.8</td></tr><tr data-k="18"><td><i>K</i>&nbsp;=&nbsp;18</td><td>2.13</td><td>58.7</td><td>91.6</td></tr><tr data-k="20"><td><i>K</i>&nbsp;=&nbsp;20</td><td>0.91</td><td>56.6</td><td>92.5</td></tr><tr data-k="22"><td><i>K</i>&nbsp;=&nbsp;22</td><td>0.59</td><td>52.8</td><td>92.0</td></tr><tr data-k="24"><td><i>K</i>&nbsp;=&nbsp;24</td><td>0.61</td><td>51.0</td><td>91.7</td></tr><tr data-k="26"><td><i>K</i>&nbsp;=&nbsp;26</td><td>0.61</td><td>46.8</td><td>91.0</td></tr><tr data-k="28"><td><i>K</i>&nbsp;=&nbsp;28</td><td>0.50</td><td>55.7</td><td>92.5</td></tr><tr data-k="30"><td><i>K</i>&nbsp;=&nbsp;30</td><td class=best-cell>0.49</td><td>60.7</td><td>93.3</td></tr><tr data-k="32"><td><i>K</i>&nbsp;=&nbsp;32</td><td>0.53</td><td class=best-cell>68.4</td><td class=best-cell>94.7</td></tr></tbody></table></div></details></figure></div><div class="rc-detail" data-eid="lc-spires-christchurch-256" hidden>
+<div class="detail-head"><h4 id="lc-spires-christchurch-256">Oxford Spires Christ Church 02: 256 views</h4></div>
+<p class="caption">Both recover the quadrangle; <strong>LoopMap</strong>&rsquo;s walls are sharp, VGGT-&Omega;&rsquo;s are smeared and doubled.</p>
+<figure class="table-fig" id="tab-lc-spires-christchurch-256" data-metrics='{"1": ["8.19", "28.7", "75.9"], "2": ["1.51", "51.2", "91.3"], "4": ["0.40", "80.9", "96.8"], "6": ["0.24", "76.6", "96.1"], "8": ["0.25", "76.8", "96.1"], "10": ["0.31", "86.6", "97.8"], "12": ["0.34", "88.3", "98.0"], "14": ["0.33", "55.4", "92.6"], "16": ["0.33", "72.5", "95.4"], "18": ["0.29", "70.2", "95.0"], "20": ["0.20", "71.9", "95.3"], "22": ["0.21", "78.4", "96.4"], "24": ["0.28", "84.7", "97.4"], "26": ["0.33", "75.5", "95.9"], "28": ["0.31", "86.9", "97.8"], "30": ["0.33", "74.4", "95.7"], "32": ["0.29", "84.6", "97.4"]}'>
+<div class="table-wrap-inline"><table class="rtable"><thead><tr><th>Method</th><th>ATE (m) &darr;</th><th>AUC@5&deg; &uarr;</th><th>AUC@30&deg; &uarr;</th></tr></thead><tbody><tr class="ours lm-row"><td><span class="dot dot-ours"></span>LoopMap, <i>K</i>&nbsp;=&nbsp;<span class="lm-k">4</span></td><td>0.40</td><td>80.9</td><td>96.8</td></tr><tr><td><span class="dot dot-base"></span>VGGT-&Omega;</td><td>15.51</td><td>3.1</td><td>31.6</td></tr></tbody></table></div><details class="allk"><summary><svg class="chev" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg><span class="allk-lbl-closed">Show all <i>K</i> (1&ndash;32)</span><span class="allk-lbl-open">Hide all <i>K</i> (1&ndash;32)</span><span class="allk-count">17 passes</span></summary><div class="table-wrap-inline"><table class="rtable"><thead><tr><th>Budget</th><th>ATE (m) &darr;</th><th>AUC@5&deg; &uarr;</th><th>AUC@30&deg; &uarr;</th></tr></thead><tbody><tr data-k="1"><td><i>K</i>&nbsp;=&nbsp;1</td><td>8.19</td><td>28.7</td><td>75.9</td></tr><tr data-k="2"><td><i>K</i>&nbsp;=&nbsp;2</td><td>1.51</td><td>51.2</td><td>91.3</td></tr><tr data-k="4" class=current><td><i>K</i>&nbsp;=&nbsp;4</td><td>0.40</td><td>80.9</td><td>96.8</td></tr><tr data-k="6"><td><i>K</i>&nbsp;=&nbsp;6</td><td>0.24</td><td>76.6</td><td>96.1</td></tr><tr data-k="8"><td><i>K</i>&nbsp;=&nbsp;8</td><td>0.25</td><td>76.8</td><td>96.1</td></tr><tr data-k="10"><td><i>K</i>&nbsp;=&nbsp;10</td><td>0.31</td><td>86.6</td><td>97.8</td></tr><tr data-k="12"><td><i>K</i>&nbsp;=&nbsp;12</td><td>0.34</td><td class=best-cell>88.3</td><td class=best-cell>98.0</td></tr><tr data-k="14"><td><i>K</i>&nbsp;=&nbsp;14</td><td>0.33</td><td>55.4</td><td>92.6</td></tr><tr data-k="16"><td><i>K</i>&nbsp;=&nbsp;16</td><td>0.33</td><td>72.5</td><td>95.4</td></tr><tr data-k="18"><td><i>K</i>&nbsp;=&nbsp;18</td><td>0.29</td><td>70.2</td><td>95.0</td></tr><tr data-k="20"><td><i>K</i>&nbsp;=&nbsp;20</td><td class=best-cell>0.20</td><td>71.9</td><td>95.3</td></tr><tr data-k="22"><td><i>K</i>&nbsp;=&nbsp;22</td><td>0.21</td><td>78.4</td><td>96.4</td></tr><tr data-k="24"><td><i>K</i>&nbsp;=&nbsp;24</td><td>0.28</td><td>84.7</td><td>97.4</td></tr><tr data-k="26"><td><i>K</i>&nbsp;=&nbsp;26</td><td>0.33</td><td>75.5</td><td>95.9</td></tr><tr data-k="28"><td><i>K</i>&nbsp;=&nbsp;28</td><td>0.31</td><td>86.9</td><td>97.8</td></tr><tr data-k="30"><td><i>K</i>&nbsp;=&nbsp;30</td><td>0.33</td><td>74.4</td><td>95.7</td></tr><tr data-k="32"><td><i>K</i>&nbsp;=&nbsp;32</td><td>0.29</td><td>84.6</td><td>97.4</td></tr></tbody></table></div></details></figure></div><div class="rc-detail" data-eid="lc-smerf-berlin-128" hidden>
+<div class="detail-head"><h4 id="lc-smerf-berlin-128">SMERF Berlin: 128 views</h4></div>
+<p class="caption">Both recover the floor plan; <strong>LoopMap</strong>&rsquo;s cameras sit on the ground truth.</p>
+<figure class="table-fig" id="tab-lc-smerf-berlin-128" data-metrics='{"1": ["39.5", "82.9", "97.1"], "2": ["51.3", "89.0", "98.2"], "4": ["0.1", "59.5", "93.2"], "6": ["36.5", "85.1", "97.5"], "8": ["69.1", "93.6", "98.9"], "10": ["71.0", "94.0", "99.0"], "12": ["0.7", "62.5", "93.8"], "14": ["47.1", "87.6", "97.9"], "16": ["67.9", "93.4", "98.9"], "18": ["10.1", "71.5", "95.2"], "20": ["20.3", "77.0", "96.2"], "22": ["59.3", "91.0", "98.5"], "24": ["70.0", "93.8", "99.0"], "26": ["49.3", "88.3", "98.0"], "28": ["60.7", "91.8", "98.6"], "30": ["49.7", "88.7", "98.1"], "32": ["31.3", "83.0", "97.2"]}'>
+<div class="table-wrap-inline"><table class="rtable"><thead><tr><th>Method</th><th>AUC@1&deg; &uarr;</th><th>AUC@5&deg; &uarr;</th><th>AUC@30&deg; &uarr;</th></tr></thead><tbody><tr class="ours lm-row"><td><span class="dot dot-ours"></span>LoopMap, <i>K</i>&nbsp;=&nbsp;<span class="lm-k">4</span></td><td>0.1</td><td>59.5</td><td>93.2</td></tr><tr><td><span class="dot dot-base"></span>VGGT-&Omega;</td><td>0.2</td><td>16.9</td><td>76.3</td></tr></tbody></table></div><details class="allk"><summary><svg class="chev" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg><span class="allk-lbl-closed">Show all <i>K</i> (1&ndash;32)</span><span class="allk-lbl-open">Hide all <i>K</i> (1&ndash;32)</span><span class="allk-count">17 passes</span></summary><div class="table-wrap-inline"><table class="rtable"><thead><tr><th>Budget</th><th>AUC@1&deg; &uarr;</th><th>AUC@5&deg; &uarr;</th><th>AUC@30&deg; &uarr;</th></tr></thead><tbody><tr data-k="1"><td><i>K</i>&nbsp;=&nbsp;1</td><td>39.5</td><td>82.9</td><td>97.1</td></tr><tr data-k="2"><td><i>K</i>&nbsp;=&nbsp;2</td><td>51.3</td><td>89.0</td><td>98.2</td></tr><tr data-k="4" class=current><td><i>K</i>&nbsp;=&nbsp;4</td><td>0.1</td><td>59.5</td><td>93.2</td></tr><tr data-k="6"><td><i>K</i>&nbsp;=&nbsp;6</td><td>36.5</td><td>85.1</td><td>97.5</td></tr><tr data-k="8"><td><i>K</i>&nbsp;=&nbsp;8</td><td>69.1</td><td>93.6</td><td>98.9</td></tr><tr data-k="10"><td><i>K</i>&nbsp;=&nbsp;10</td><td class=best-cell>71.0</td><td class=best-cell>94.0</td><td class=best-cell>99.0</td></tr><tr data-k="12"><td><i>K</i>&nbsp;=&nbsp;12</td><td>0.7</td><td>62.5</td><td>93.8</td></tr><tr data-k="14"><td><i>K</i>&nbsp;=&nbsp;14</td><td>47.1</td><td>87.6</td><td>97.9</td></tr><tr data-k="16"><td><i>K</i>&nbsp;=&nbsp;16</td><td>67.9</td><td>93.4</td><td>98.9</td></tr><tr data-k="18"><td><i>K</i>&nbsp;=&nbsp;18</td><td>10.1</td><td>71.5</td><td>95.2</td></tr><tr data-k="20"><td><i>K</i>&nbsp;=&nbsp;20</td><td>20.3</td><td>77.0</td><td>96.2</td></tr><tr data-k="22"><td><i>K</i>&nbsp;=&nbsp;22</td><td>59.3</td><td>91.0</td><td>98.5</td></tr><tr data-k="24"><td><i>K</i>&nbsp;=&nbsp;24</td><td>70.0</td><td>93.8</td><td>99.0</td></tr><tr data-k="26"><td><i>K</i>&nbsp;=&nbsp;26</td><td>49.3</td><td>88.3</td><td>98.0</td></tr><tr data-k="28"><td><i>K</i>&nbsp;=&nbsp;28</td><td>60.7</td><td>91.8</td><td>98.6</td></tr><tr data-k="30"><td><i>K</i>&nbsp;=&nbsp;30</td><td>49.7</td><td>88.7</td><td>98.1</td></tr><tr data-k="32"><td><i>K</i>&nbsp;=&nbsp;32</td><td>31.3</td><td>83.0</td><td>97.2</td></tr></tbody></table></div></details></figure></div><div class="rc-detail" data-eid="lc-vbr-spagna-1024" hidden>
+<div class="detail-head"><h4 id="lc-vbr-spagna-1024">VBR Spagna: 1,024 views</h4></div>
+<p class="caption"><strong>LoopMap</strong> recovers the streets around Piazza di Spagna over the 1.5&nbsp;km walk; VGGT-&Omega; collapses them into one cluster.</p>
+<figure class="table-fig" id="tab-lc-vbr-spagna-1024" data-metrics='{"1": ["2.24", "42.4", "88.5"], "2": ["0.81", "48.2", "91.2"], "4": ["0.35", "55.6", "92.6"], "6": ["0.34", "54.8", "92.4"], "8": ["0.32", "55.0", "92.5"], "10": ["0.33", "53.2", "92.2"], "12": ["0.38", "54.0", "92.3"], "14": ["0.45", "50.6", "91.7"], "16": ["0.43", "54.9", "92.5"], "18": ["0.34", "54.5", "92.4"], "20": ["0.30", "53.5", "92.2"], "22": ["0.29", "48.7", "91.4"], "24": ["0.30", "55.4", "92.5"], "26": ["0.30", "55.6", "92.6"], "28": ["0.32", "53.4", "92.2"], "30": ["0.33", "55.2", "92.5"], "32": ["0.36", "56.3", "92.7"]}'>
+<div class="table-wrap-inline"><table class="rtable"><thead><tr><th>Method</th><th>ATE (m) &darr;</th><th>AUC@5&deg; &uarr;</th><th>AUC@30&deg; &uarr;</th></tr></thead><tbody><tr class="ours lm-row"><td><span class="dot dot-ours"></span>LoopMap, <i>K</i>&nbsp;=&nbsp;<span class="lm-k">4</span></td><td>0.35</td><td>55.6</td><td>92.6</td></tr><tr><td><span class="dot dot-base"></span>VGGT-&Omega;</td><td>54.29</td><td>0.2</td><td>8.3</td></tr></tbody></table></div><details class="allk"><summary><svg class="chev" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg><span class="allk-lbl-closed">Show all <i>K</i> (1&ndash;32)</span><span class="allk-lbl-open">Hide all <i>K</i> (1&ndash;32)</span><span class="allk-count">17 passes</span></summary><div class="table-wrap-inline"><table class="rtable"><thead><tr><th>Budget</th><th>ATE (m) &darr;</th><th>AUC@5&deg; &uarr;</th><th>AUC@30&deg; &uarr;</th></tr></thead><tbody><tr data-k="1"><td><i>K</i>&nbsp;=&nbsp;1</td><td>2.24</td><td>42.4</td><td>88.5</td></tr><tr data-k="2"><td><i>K</i>&nbsp;=&nbsp;2</td><td>0.81</td><td>48.2</td><td>91.2</td></tr><tr data-k="4" class=current><td><i>K</i>&nbsp;=&nbsp;4</td><td>0.35</td><td>55.6</td><td>92.6</td></tr><tr data-k="6"><td><i>K</i>&nbsp;=&nbsp;6</td><td>0.34</td><td>54.8</td><td>92.4</td></tr><tr data-k="8"><td><i>K</i>&nbsp;=&nbsp;8</td><td>0.32</td><td>55.0</td><td>92.5</td></tr><tr data-k="10"><td><i>K</i>&nbsp;=&nbsp;10</td><td>0.33</td><td>53.2</td><td>92.2</td></tr><tr data-k="12"><td><i>K</i>&nbsp;=&nbsp;12</td><td>0.38</td><td>54.0</td><td>92.3</td></tr><tr data-k="14"><td><i>K</i>&nbsp;=&nbsp;14</td><td>0.45</td><td>50.6</td><td>91.7</td></tr><tr data-k="16"><td><i>K</i>&nbsp;=&nbsp;16</td><td>0.43</td><td>54.9</td><td>92.5</td></tr><tr data-k="18"><td><i>K</i>&nbsp;=&nbsp;18</td><td>0.34</td><td>54.5</td><td>92.4</td></tr><tr data-k="20"><td><i>K</i>&nbsp;=&nbsp;20</td><td>0.30</td><td>53.5</td><td>92.2</td></tr><tr data-k="22"><td><i>K</i>&nbsp;=&nbsp;22</td><td class=best-cell>0.29</td><td>48.7</td><td>91.4</td></tr><tr data-k="24"><td><i>K</i>&nbsp;=&nbsp;24</td><td>0.30</td><td>55.4</td><td>92.5</td></tr><tr data-k="26"><td><i>K</i>&nbsp;=&nbsp;26</td><td>0.30</td><td>55.6</td><td>92.6</td></tr><tr data-k="28"><td><i>K</i>&nbsp;=&nbsp;28</td><td>0.32</td><td>53.4</td><td>92.2</td></tr><tr data-k="30"><td><i>K</i>&nbsp;=&nbsp;30</td><td>0.33</td><td>55.2</td><td>92.5</td></tr><tr data-k="32"><td><i>K</i>&nbsp;=&nbsp;32</td><td>0.36</td><td class=best-cell>56.3</td><td class=best-cell>92.7</td></tr></tbody></table></div></details></figure></div><div class="rc-detail" data-eid="lc-lamar-hge-1024" hidden>
+<div class="detail-head"><h4 id="lc-lamar-hge-1024">LaMAR HGE: 1,024 views</h4></div>
+<p class="caption">At low <i>K</i>, <strong>LoopMap</strong> gives only a rough outline; press Play to see the corridors appear. VGGT-&Omega; collapses the scene. <em>Note:</em> for passes with high global drift, viewer alignment uses RANSAC (similarity transform, 1&nbsp;m inlier threshold on camera centers) so the consistently reconstructed region stays aligned. Table metrics are unaffected: pose AUC is alignment-free and ATE uses the full least-squares Sim3 fit.</p>
+<figure class="table-fig" id="tab-lc-lamar-hge-1024" data-metrics='{"1": ["38.31", "0.0", "2.7"], "2": ["29.13", "0.3", "8.2"], "4": ["16.82", "5.3", "33.9"], "6": ["8.07", "33.5", "73.5"], "8": ["7.35", "57.0", "83.6"], "10": ["6.81", "44.3", "83.4"], "12": ["6.93", "64.0", "87.1"], "14": ["6.96", "48.4", "84.9"], "16": ["6.89", "57.7", "86.7"], "18": ["6.98", "59.4", "87.0"], "20": ["6.92", "59.3", "87.0"], "22": ["6.85", "64.2", "87.8"], "24": ["6.73", "65.6", "88.0"], "26": ["6.66", "44.6", "84.6"], "28": ["6.69", "63.2", "87.9"], "30": ["6.75", "61.0", "87.3"], "32": ["6.81", "62.7", "87.6"]}'>
+<div class="table-wrap-inline"><table class="rtable"><thead><tr><th>Method</th><th>ATE (m) &darr;</th><th>AUC@5&deg; &uarr;</th><th>AUC@30&deg; &uarr;</th></tr></thead><tbody><tr class="ours lm-row"><td><span class="dot dot-ours"></span>LoopMap, <i>K</i>&nbsp;=&nbsp;<span class="lm-k">4</span></td><td>16.82</td><td>5.3</td><td>33.9</td></tr><tr><td><span class="dot dot-base"></span>VGGT-&Omega;</td><td>43.15</td><td>0.0</td><td>1.2</td></tr></tbody></table></div><details class="allk"><summary><svg class="chev" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg><span class="allk-lbl-closed">Show all <i>K</i> (1&ndash;32)</span><span class="allk-lbl-open">Hide all <i>K</i> (1&ndash;32)</span><span class="allk-count">17 passes</span></summary><div class="table-wrap-inline"><table class="rtable"><thead><tr><th>Budget</th><th>ATE (m) &darr;</th><th>AUC@5&deg; &uarr;</th><th>AUC@30&deg; &uarr;</th></tr></thead><tbody><tr data-k="1"><td><i>K</i>&nbsp;=&nbsp;1</td><td>38.31</td><td>0.0</td><td>2.7</td></tr><tr data-k="2"><td><i>K</i>&nbsp;=&nbsp;2</td><td>29.13</td><td>0.3</td><td>8.2</td></tr><tr data-k="4" class=current><td><i>K</i>&nbsp;=&nbsp;4</td><td>16.82</td><td>5.3</td><td>33.9</td></tr><tr data-k="6"><td><i>K</i>&nbsp;=&nbsp;6</td><td>8.07</td><td>33.5</td><td>73.5</td></tr><tr data-k="8"><td><i>K</i>&nbsp;=&nbsp;8</td><td>7.35</td><td>57.0</td><td>83.6</td></tr><tr data-k="10"><td><i>K</i>&nbsp;=&nbsp;10</td><td>6.81</td><td>44.3</td><td>83.4</td></tr><tr data-k="12"><td><i>K</i>&nbsp;=&nbsp;12</td><td>6.93</td><td>64.0</td><td>87.1</td></tr><tr data-k="14"><td><i>K</i>&nbsp;=&nbsp;14</td><td>6.96</td><td>48.4</td><td>84.9</td></tr><tr data-k="16"><td><i>K</i>&nbsp;=&nbsp;16</td><td>6.89</td><td>57.7</td><td>86.7</td></tr><tr data-k="18"><td><i>K</i>&nbsp;=&nbsp;18</td><td>6.98</td><td>59.4</td><td>87.0</td></tr><tr data-k="20"><td><i>K</i>&nbsp;=&nbsp;20</td><td>6.92</td><td>59.3</td><td>87.0</td></tr><tr data-k="22"><td><i>K</i>&nbsp;=&nbsp;22</td><td>6.85</td><td>64.2</td><td>87.8</td></tr><tr data-k="24"><td><i>K</i>&nbsp;=&nbsp;24</td><td>6.73</td><td class=best-cell>65.6</td><td class=best-cell>88.0</td></tr><tr data-k="26"><td><i>K</i>&nbsp;=&nbsp;26</td><td class=best-cell>6.66</td><td>44.6</td><td>84.6</td></tr><tr data-k="28"><td><i>K</i>&nbsp;=&nbsp;28</td><td>6.69</td><td>63.2</td><td>87.9</td></tr><tr data-k="30"><td><i>K</i>&nbsp;=&nbsp;30</td><td>6.75</td><td>61.0</td><td>87.3</td></tr><tr data-k="32"><td><i>K</i>&nbsp;=&nbsp;32</td><td>6.81</td><td>62.7</td><td>87.6</td></tr></tbody></table></div></details></figure></div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap-wide" id="paradigms">
+  <div class="kicker">Flexible inference</div>
+  <h2 id="paradigms-intro">SfM paradigms</h2>
+  <p class="lead">One LoopMap model without retraining across four reconstruction paradigms on CroCoDL phone sessions (ground-truth cameras in grey).</p>
+  <div class="paradigm-chips">
+    <div class="p-chip"><span class="card-num">Global</span><p>All views solved jointly.</p></div>
+    <div class="p-chip"><span class="card-num">Incremental</span><p>Chunks registered sequentially in capture order.</p></div>
+    <div class="p-chip"><span class="card-num">Hierarchical</span><p>Non-overlapping clusters merged pairwise to root.</p></div>
+    <div class="p-chip"><span class="card-num">Multi-session</span><p>Five solved sessions merged vs. one joint solve.</p></div>
+  </div>
+  <div class="widget">
+    <div class="rc-gallery" id="par-gallery">
+      <div class="rc-stage">
+        <div class="rc-empty"><b>Select a scene and paradigm below</b><span>Its 3D reconstruction loads when you click its card.</span></div>
+        <div class="rc-viewer" data-eid="par-grande-global" hidden><div class="mv" data-mv="paradigms/grande-global" data-src="qualitative/assets/paradigms/grande-global.js?v=r34925" data-title="ARCHE_GRANDE: global" data-mb="8" data-bytes="7885700" data-height="540" data-autoload="false"></div></div><div class="rc-viewer" data-eid="par-grande-incremental" hidden><div class="mv" data-mv="paradigms/grande-incremental" data-src="qualitative/assets/paradigms/grande-incremental.js?v=r34925" data-title="ARCHE_GRANDE: incremental" data-mb="22" data-bytes="21723011" data-height="540" data-autoload="false"></div></div><div class="rc-viewer" data-eid="par-grande-hierarchical" hidden><div class="mv" data-mv="paradigms/grande-hierarchical" data-src="qualitative/assets/paradigms/grande-hierarchical.js?v=r34925" data-title="ARCHE_GRANDE: hierarchical" data-mb="17" data-bytes="16808626" data-height="540" data-autoload="false"></div></div><div class="rc-viewer" data-eid="par-grande-multi" hidden><div class="mv" data-mv="paradigms/grande-multi" data-src="qualitative/assets/paradigms/grande-multi.js?v=r34925" data-title="ARCHE_GRANDE: multi-session" data-mb="8" data-bytes="7739656" data-height="540" data-autoload="false"></div></div><div class="rc-viewer" data-eid="par-d2-global" hidden><div class="mv" data-mv="paradigms/d2-global" data-src="qualitative/assets/paradigms/d2-global.js?v=r34925" data-title="ARCHE_D2: global" data-mb="10" data-bytes="9959164" data-height="540" data-autoload="false"></div></div><div class="rc-viewer" data-eid="par-d2-incremental" hidden><div class="mv" data-mv="paradigms/d2-incremental" data-src="qualitative/assets/paradigms/d2-incremental.js?v=r34925" data-title="ARCHE_D2: incremental" data-mb="36" data-bytes="35835416" data-height="540" data-autoload="false"></div></div><div class="rc-viewer" data-eid="par-d2-hierarchical" hidden><div class="mv" data-mv="paradigms/d2-hierarchical" data-src="qualitative/assets/paradigms/d2-hierarchical.js?v=r34925" data-title="ARCHE_D2: hierarchical" data-mb="15" data-bytes="15203440" data-height="540" data-autoload="false"></div></div><div class="rc-viewer" data-eid="par-d2-multi" hidden><div class="mv" data-mv="paradigms/d2-multi" data-src="qualitative/assets/paradigms/d2-multi.js?v=r34925" data-title="ARCHE_D2: multi-session" data-mb="32" data-bytes="31924791" data-height="540" data-autoload="false"></div></div>
+      </div>
+      <div class="rc-strip" role="group" aria-label="SfM paradigms">
+        <span class="rc-group">CroCoDL<br>ARCHE_GRANDE</span><button type="button" class="rc-card" data-eid="par-grande-global" data-scene="par-grande" aria-pressed="false" title="CroCoDL ARCHE_GRANDE: Global (8 MB)"><img src="assets/thumbs/par-grande-global.jpg" alt="" loading="lazy"><span class="rc-pill">AUC@5 85.2</span><span class="rc-name">Global</span><span class="rc-views">100 views</span></button><button type="button" class="rc-card" data-eid="par-grande-incremental" data-scene="par-grande" aria-pressed="false" title="CroCoDL ARCHE_GRANDE: Incremental (22 MB)"><img src="assets/thumbs/par-grande-incremental.jpg" alt="" loading="lazy"><span class="rc-pill">AUC@5 85.6</span><span class="rc-name">Incremental</span><span class="rc-views">100 views</span></button><button type="button" class="rc-card" data-eid="par-grande-hierarchical" data-scene="par-grande" aria-pressed="false" title="CroCoDL ARCHE_GRANDE: Hierarchical (17 MB)"><img src="assets/thumbs/par-grande-hierarchical.jpg" alt="" loading="lazy"><span class="rc-pill">AUC@5 85.4</span><span class="rc-name">Hierarchical</span><span class="rc-views">100 views</span></button><button type="button" class="rc-card" data-eid="par-grande-multi" data-scene="par-grande" aria-pressed="false" title="CroCoDL ARCHE_GRANDE: Multi-session (8 MB)"><img src="assets/thumbs/par-grande-multi.jpg" alt="" loading="lazy"><span class="rc-pill">AUC@5 91.0</span><span class="rc-name">Multi-session</span><span class="rc-views">5 sessions &middot; 500 views</span></button><span class="rc-group">CroCoDL<br>ARCHE_D2</span><button type="button" class="rc-card" data-eid="par-d2-global" data-scene="par-d2" aria-pressed="false" title="CroCoDL ARCHE_D2: Global (10 MB)"><img src="assets/thumbs/par-d2-global.jpg" alt="" loading="lazy"><span class="rc-pill">AUC@5 84.8</span><span class="rc-name">Global</span><span class="rc-views">77 views</span></button><button type="button" class="rc-card" data-eid="par-d2-incremental" data-scene="par-d2" aria-pressed="false" title="CroCoDL ARCHE_D2: Incremental (36 MB)"><img src="assets/thumbs/par-d2-incremental.jpg" alt="" loading="lazy"><span class="rc-pill">AUC@5 83.6</span><span class="rc-name">Incremental</span><span class="rc-views">77 views</span></button><button type="button" class="rc-card" data-eid="par-d2-hierarchical" data-scene="par-d2" aria-pressed="false" title="CroCoDL ARCHE_D2: Hierarchical (15 MB)"><img src="assets/thumbs/par-d2-hierarchical.jpg" alt="" loading="lazy"><span class="rc-pill">AUC@5 40.6</span><span class="rc-name">Hierarchical</span><span class="rc-views">77 views</span></button><button type="button" class="rc-card" data-eid="par-d2-multi" data-scene="par-d2" aria-pressed="false" title="CroCoDL ARCHE_D2: Multi-session (32 MB)"><img src="assets/thumbs/par-d2-multi.jpg" alt="" loading="lazy"><span class="rc-pill">AUC@5 88.7</span><span class="rc-name">Multi-session</span><span class="rc-views">5 sessions &middot; 278 views</span></button>
+      </div>
+    </div>
+    <div class="widget-detail-body">
+      <div class="rc-detail" data-eid="par-grande-global" hidden>
+<div class="detail-head"><h4 id="par-grande-global">CroCoDL ARCHE_GRANDE: Global</h4><p class="subtle-note">Sky removed using pixels where the ground-truth mesh has no surface.</p>
+</div><p class="caption">One session, 100 views. AUC@1/5/30: <strong>34.3 / 85.2 / 97.5</strong>.</p></div><div class="rc-detail" data-eid="par-grande-incremental" hidden>
+<div class="detail-head"><h4 id="par-grande-incremental">CroCoDL ARCHE_GRANDE: Incremental</h4><p class="subtle-note">Sky removed using pixels where the ground-truth mesh has no surface.</p>
+</div><p class="caption">Same session, 100 views. AUC@1/5/30: <strong>36.0 / 85.6 / 97.6</strong>.</p></div><div class="rc-detail" data-eid="par-grande-hierarchical" hidden>
+<div class="detail-head"><h4 id="par-grande-hierarchical">CroCoDL ARCHE_GRANDE: Hierarchical</h4><p class="subtle-note">Sky removed using pixels where the ground-truth mesh has no surface.</p>
+</div><p class="caption">Same session, 100 views. AUC@1/5/30: <strong>35.6 / 85.4 / 97.6</strong>.</p></div><div class="rc-detail" data-eid="par-grande-multi" hidden>
+<div class="detail-head"><h4 id="par-grande-multi">CroCoDL ARCHE_GRANDE: Multi-session</h4><p class="subtle-note">Sky removed using pixels where the ground-truth mesh has no surface.</p>
+</div><p class="caption">5 sessions, 500 views. Cross-session AUC@1/5/30: merged <strong>57.5 / 91.0 / 98.5</strong>, joint 57.8 / 91.1 / 98.5, before merging 0.0 / 0.7 / 18.9.</p></div><div class="rc-detail" data-eid="par-d2-global" hidden>
+<div class="detail-head"><h4 id="par-d2-global">CroCoDL ARCHE_D2: Global</h4></div><p class="caption">One session, 77 views. AUC@1/5/30: <strong>37.2 / 84.8 / 97.3</strong>.</p></div><div class="rc-detail" data-eid="par-d2-incremental" hidden>
+<div class="detail-head"><h4 id="par-d2-incremental">CroCoDL ARCHE_D2: Incremental</h4></div><p class="caption">Same session, 77 views. AUC@1/5/30: <strong>35.6 / 83.6 / 97.1</strong>.</p></div><div class="rc-detail" data-eid="par-d2-hierarchical" hidden>
+<div class="detail-head"><h4 id="par-d2-hierarchical">CroCoDL ARCHE_D2: Hierarchical</h4></div><p class="caption">Same session, 77 views. AUC@1/5/30: <strong>14.8 / 40.6 / 49.1</strong>.</p></div><div class="rc-detail" data-eid="par-d2-multi" hidden>
+<div class="detail-head"><h4 id="par-d2-multi">CroCoDL ARCHE_D2: Multi-session</h4></div><p class="caption">5 sessions, 278 views. Cross-session AUC@1/5/30: merged <strong>53.1 / 88.7 / 98.0</strong>, joint 51.2 / 88.4 / 98.0, before merging 0.0 / 0.4 / 8.8.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap-wide" id="benchmarks">
+  <div class="kicker">Quantitative results</div>
+  <h2 id="benchmarks-intro">Benchmarks</h2>
+  <p class="lead">Full paper benchmark tables across TDX, long-context reconstruction, monocular SLAM, novel view synthesis, and SfM paradigms.</p>
+  <div class="widget results-widget">
+    <div class="results-controls">
+      <div class="seg" role="tablist" aria-label="Benchmark views">
+        <button type="button" role="tab" aria-selected="true" data-btab="tdx">TDX</button>
+        <button type="button" role="tab" aria-selected="false" data-btab="long">Long Context</button>
+        <button type="button" role="tab" aria-selected="false" data-btab="slam">SLAM</button>
+        <button type="button" role="tab" aria-selected="false" data-btab="nvs">Novel View Synthesis</button>
+        <button type="button" role="tab" aria-selected="false" data-btab="paradigms">SfM Paradigms</button>
+      </div>
+      <span class="mono-pill">higher AUC / PSNR / SSIM &uarr; &middot; lower ATE / LPIPS &darr;</span>
+    </div>
+    <div class="table-wrap" data-bpanel="tdx">
+      <div class="table-wrap-inline full-scroll">
+      <table class="rtable rtable-full rtable-sticky">
+        <thead>
+          <tr class="grp-row">
+            <th rowspan="2">Method</th>
+            <th colspan="3" class="grp-head">Pose AUC (%) &uarr;</th>
+            <th colspan="2" class="grp-head col-sep">Error &darr;</th>
+            <th colspan="2" class="grp-head col-sep">Inliers (@1.03, %) &uarr;</th>
+          </tr>
+          <tr>
+            <th>@1&deg;&uarr;</th><th>@5&deg;&uarr;</th><th>@30&deg;&uarr;</th>
+            <th class="col-sep">ATE (&times;100)&darr;</th><th>Ray (&deg;)&darr;</th>
+            <th class="col-sep">Depth&uarr;</th><th>Point map&uarr;</th>
+          </tr>
+        </thead>
+        <tbody><tr><td>COLMAP</td><td>31.3</td><td>56.3</td><td>70.8</td><td class="col-sep">14.40</td><td>21.19</td><td class="col-sep">&mdash;</td><td>&mdash;</td></tr><tr><td>COLMAP (full res.)</td><td>34.5</td><td>58.2</td><td>71.7</td><td class="col-sep">15.67</td><td>24.42</td><td class="col-sep">&mdash;</td><td>&mdash;</td></tr><tr><td>GLOMAP</td><td>35.3</td><td>65.0</td><td>82.4</td><td class="col-sep">8.72</td><td>9.46</td><td class="col-sep">&mdash;</td><td>&mdash;</td></tr><tr><td>GLOMAP (full res.)</td><td class="cell-second">38.3</td><td class="cell-second">66.4</td><td>82.9</td><td class="col-sep">8.77</td><td>9.51</td><td class="col-sep">&mdash;</td><td>&mdash;</td></tr><tr><td>GLUEMAP</td><td>26.5</td><td>59.1</td><td>82.5</td><td class="col-sep">8.02</td><td>2.97</td><td class="col-sep">&mdash;</td><td>&mdash;</td></tr><tr class="mid-sep"><td>HorizonStream</td><td>7.1</td><td>25.6</td><td>58.5</td><td class="col-sep">18.05</td><td>2.64</td><td class="col-sep">30.8</td><td>17.5</td></tr><tr><td>MapAnything</td><td>9.3</td><td>33.9</td><td>72.0</td><td class="col-sep">8.49</td><td>2.44</td><td class="col-sep">31.2</td><td>19.5</td></tr><tr><td>LingBot-Map</td><td>9.9</td><td>35.5</td><td>72.6</td><td class="col-sep">8.90</td><td>2.01</td><td class="col-sep">30.1</td><td>20.0</td></tr><tr><td>LingBot-Map 2</td><td>12.9</td><td>42.9</td><td>78.1</td><td class="col-sep">6.69</td><td>1.82</td><td class="col-sep">35.7</td><td>26.0</td></tr><tr><td>MUSt3R</td><td>10.1</td><td>38.2</td><td>74.8</td><td class="col-sep">7.96</td><td>2.27</td><td class="col-sep">33.6</td><td>27.3</td></tr><tr><td>VGGT</td><td>14.6</td><td>40.4</td><td>72.5</td><td class="col-sep">11.28</td><td>2.71</td><td class="col-sep">34.7</td><td>27.8</td></tr><tr><td>Uni3D</td><td>9.3</td><td>41.0</td><td>77.7</td><td class="col-sep">7.01</td><td>1.70</td><td class="col-sep">43.3</td><td>35.2</td></tr><tr><td>AMB3R</td><td>13.1</td><td>41.1</td><td>74.8</td><td class="col-sep">9.46</td><td>2.37</td><td class="col-sep">42.2</td><td>31.0</td></tr><tr><td>VGGT-&mu;</td><td>13.1</td><td>43.4</td><td>74.2</td><td class="col-sep">10.76</td><td>2.42</td><td class="col-sep">&mdash;</td><td>&mdash;</td></tr><tr><td>Flow3r</td><td>14.1</td><td>46.7</td><td>79.7</td><td class="col-sep">6.64</td><td>1.89</td><td class="col-sep">40.8</td><td>33.5</td></tr><tr><td>&pi;&sup3;</td><td>16.3</td><td>48.8</td><td>80.0</td><td class="col-sep">6.66</td><td>1.93</td><td class="col-sep">43.8</td><td>37.3</td></tr><tr><td>&pi;&sup3;X</td><td>17.8</td><td>51.2</td><td>80.8</td><td class="col-sep">6.79</td><td>1.93</td><td class="col-sep">45.1</td><td>38.5</td></tr><tr><td>&pi;<sup>4</sup></td><td>20.2</td><td>58.9</td><td class="cell-second">87.4</td><td class="cell-second col-sep">3.60</td><td class="cell-second">1.31</td><td class="cell-second col-sep">47.6</td><td class="cell-second">42.1</td></tr><tr><td>D&eacute;j&agrave; View</td><td>19.1</td><td>53.6</td><td>81.8</td><td class="col-sep">6.81</td><td>2.17</td><td class="col-sep">45.5</td><td>38.2</td></tr><tr><td>DA3</td><td>20.1</td><td>53.9</td><td>81.4</td><td class="col-sep">6.69</td><td>3.22</td><td class="col-sep">40.5</td><td>34.1</td></tr><tr><td>DA3-Nested</td><td>20.2</td><td>54.2</td><td>81.5</td><td class="col-sep">6.64</td><td>3.10</td><td class="col-sep">39.7</td><td>33.4</td></tr><tr><td>ARROW</td><td>20.6</td><td>57.6</td><td>83.5</td><td class="col-sep">6.55</td><td>2.78</td><td class="col-sep">&mdash;</td><td>&mdash;</td></tr><tr><td>Solv3R</td><td>20.3</td><td>56.2</td><td>83.2</td><td class="col-sep">6.21</td><td>1.79</td><td class="col-sep">46.1</td><td>39.1</td></tr><tr class="gray-row"><td>VGGT-&Omega; (orig. release)</td><td>16.1</td><td>50.8</td><td>82.5</td><td class="col-sep">5.70</td><td>1.98</td><td class="col-sep">49.1</td><td>38.9</td></tr><tr><td>VGGT-&Omega;</td><td>22.8</td><td>57.3</td><td>84.0</td><td class="col-sep">5.49</td><td>1.70</td><td class="col-sep">43.9</td><td>37.5</td></tr><tr><td>VGGT-&Omega; + BA</td><td>28.7</td><td>61.1</td><td>83.8</td><td class="col-sep">5.43</td><td>2.45</td><td class="col-sep">&mdash;</td><td>&mdash;</td></tr><tr class="gray-row mid-sep"><td><strong>LoopMap</strong> (<i>K</i>=1)</td><td>31.3</td><td>69.0</td><td>91.0</td><td class="col-sep">2.76</td><td>0.64</td><td class="col-sep">61.5</td><td>58.0</td></tr><tr class="gray-row"><td><strong>LoopMap</strong> (<i>K</i>=4)</td><td>42.6</td><td>77.8</td><td>94.2</td><td class="col-sep">1.85</td><td>0.51</td><td class="col-sep">66.3</td><td>64.3</td></tr><tr class="gray-row"><td><strong>LoopMap</strong> (<i>K</i>=32)</td><td>42.9</td><td>78.0</td><td>94.4</td><td class="col-sep">1.78</td><td>0.54</td><td class="col-sep">66.7</td><td>64.4</td></tr><tr class="ours-row"><td><strong>LoopMap</strong> (adaptive)</td><td class="cell-first">43.1</td><td class="cell-first">78.3</td><td class="cell-first">94.5</td><td class="cell-first col-sep">1.76</td><td class="cell-first">0.50</td><td class="cell-first col-sep">66.8</td><td class="cell-first">64.9</td></tr><tr class="gray-row"><td><strong>LoopMap</strong> + BA</td><td>41.3</td><td>75.1</td><td>92.4</td><td class="col-sep">1.88</td><td>0.50</td><td class="col-sep">&mdash;</td><td>&mdash;</td></tr></tbody>
+      </table>
+    </div>
+    <p class="subtle-note" style="margin-top:8px;">TDX benchmark (2&ndash;128 views across 23 datasets; 31 rows). Rows are grouped into optimization-based SfM pipelines, learned baselines, and LoopMap; grey rows are unranked. Ranking per column: <span class="legend-chip cell-first">1st</span> <span class="legend-chip cell-second">2nd</span>.</p>
+    </div>
+    <div class="table-wrap" data-bpanel="long" hidden>
+      <div class="table-wrap-inline full-scroll">
+      <table class="rtable rtable-full rtable-sticky">
+        <thead>
+          <tr class="grp-row">
+            <th rowspan="2">Method</th>
+            <th colspan="4" class="grp-head">2&ndash;512 frames</th>
+            <th colspan="4" class="grp-head col-sep">513&ndash;1,024 frames</th>
+            <th colspan="4" class="grp-head col-sep">1,025&ndash;2,048 frames</th>
+            <th colspan="4" class="grp-head col-sep">Whole scenes (&le; 2,048 frames, 11 datasets)</th>
+          </tr>
+          <tr>
+            <th>@1&uarr;</th><th>@5&uarr;</th><th>@30&uarr;</th><th>Pt Inl&uarr;</th>
+            <th class="col-sep">@1&uarr;</th><th>@5&uarr;</th><th>@30&uarr;</th><th>Pt Inl&uarr;</th>
+            <th class="col-sep">@1&uarr;</th><th>@5&uarr;</th><th>@30&uarr;</th><th>Pt Inl&uarr;</th>
+            <th class="col-sep">@1&uarr;</th><th>@5&uarr;</th><th>@30&uarr;</th><th>Pt Inl&uarr;</th>
+          </tr>
+        </thead>
+        <tbody><tr><td>COLMAP</td><td>35.3</td><td>60.6</td><td>73.6</td><td>&mdash;</td><td class="col-sep">33.3</td><td>59.7</td><td>73.1</td><td>&mdash;</td><td class="col-sep">33.4</td><td>58.9</td><td>72.3</td><td>&mdash;</td><td class="col-sep">40.8</td><td>65.5</td><td>79.6</td><td>&mdash;</td></tr><tr><td>COLMAP (full res.)</td><td class="cell-second">39.9</td><td class="cell-second">64.0</td><td>75.8</td><td>&mdash;</td><td class="cell-second col-sep">35.2</td><td class="cell-second">60.3</td><td>72.7</td><td>&mdash;</td><td class="cell-second col-sep">35.0</td><td class="cell-second">60.6</td><td class="cell-second">73.9</td><td>&mdash;</td><td class="cell-second col-sep">46.0</td><td>69.7</td><td>82.3</td><td>&mdash;</td></tr><tr><td>GLOMAP</td><td>32.7</td><td>60.4</td><td>78.5</td><td>&mdash;</td><td class="col-sep">25.1</td><td>51.0</td><td>71.3</td><td>&mdash;</td><td class="col-sep">24.1</td><td>48.8</td><td>70.1</td><td>&mdash;</td><td class="col-sep">39.6</td><td>68.2</td><td>87.2</td><td>&mdash;</td></tr><tr><td>GLOMAP (full res.)</td><td>37.9</td><td>62.6</td><td>78.5</td><td>&mdash;</td><td class="col-sep">28.8</td><td>53.4</td><td>72.7</td><td>&mdash;</td><td class="col-sep">28.6</td><td>51.7</td><td>71.4</td><td>&mdash;</td><td class="col-sep">45.1</td><td>71.1</td><td>88.4</td><td>&mdash;</td></tr><tr><td>GLUEMAP</td><td>23.5</td><td>59.0</td><td>81.2</td><td>&mdash;</td><td class="col-sep">22.1</td><td>51.2</td><td>72.4</td><td>&mdash;</td><td class="col-sep">24.4</td><td>52.6</td><td>69.5</td><td>&mdash;</td><td class="col-sep">37.1</td><td class="cell-second">72.6</td><td>92.1</td><td>&mdash;</td></tr><tr class="mid-sep"><td>HorizonStream</td><td>1.2</td><td>10.1</td><td>35.8</td><td>5.4</td><td class="col-sep">0.5</td><td>7.2</td><td>32.2</td><td>5.7</td><td class="col-sep">0.2</td><td>4.8</td><td>28.9</td><td>2.0</td><td class="col-sep">2.3</td><td>16.1</td><td>55.6</td><td>6.6</td></tr><tr><td>MapAnything</td><td>3.3</td><td>24.8</td><td>62.0</td><td>16.8</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td></tr><tr><td>LingBot-Map</td><td>3.5</td><td>25.1</td><td>62.0</td><td>14.7</td><td class="col-sep">2.5</td><td>22.2</td><td>56.2</td><td>17.4</td><td class="col-sep">1.9</td><td>20.0</td><td>53.1</td><td>15.7</td><td class="col-sep">7.1</td><td>39.8</td><td>79.5</td><td>22.3</td></tr><tr><td>LingBot-Map 2</td><td>5.3</td><td>32.8</td><td>68.5</td><td>21.6</td><td class="col-sep">3.8</td><td>28.9</td><td>61.7</td><td>23.8</td><td class="col-sep">3.2</td><td>26.8</td><td>59.4</td><td>22.5</td><td class="col-sep">10.8</td><td>49.0</td><td>84.2</td><td>30.6</td></tr><tr><td>MUSt3R</td><td>4.1</td><td>30.3</td><td>66.2</td><td>26.0</td><td class="col-sep">4.0</td><td>27.5</td><td>56.2</td><td>31.8</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td></tr><tr><td>VGGT</td><td>6.2</td><td>24.0</td><td>52.2</td><td>25.0</td><td class="col-sep">3.2</td><td>17.3</td><td>37.7</td><td>21.6</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td class="col-sep">12.6</td><td>41.9</td><td>74.4</td><td>36.9</td></tr><tr><td>Uni3D</td><td>2.7</td><td>23.9</td><td>55.0</td><td>30.7</td><td class="col-sep">2.1</td><td>20.5</td><td>44.7</td><td>27.2</td><td class="col-sep">1.6</td><td>17.2</td><td>39.6</td><td>22.9</td><td class="col-sep">6.5</td><td>41.7</td><td>79.3</td><td>40.7</td></tr><tr><td>VGGT-&mu;</td><td>6.1</td><td>31.1</td><td>58.7</td><td>&mdash;</td><td class="col-sep">5.3</td><td>27.2</td><td>48.6</td><td>&mdash;</td><td class="col-sep">5.2</td><td>25.8</td><td>45.3</td><td>&mdash;</td><td class="col-sep">11.1</td><td>47.2</td><td>80.6</td><td>&mdash;</td></tr><tr><td>Flow3r</td><td>6.5</td><td>32.2</td><td>65.1</td><td>32.5</td><td class="col-sep">4.6</td><td>27.4</td><td>54.9</td><td>27.7</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td class="col-sep">12.8</td><td>49.0</td><td>83.4</td><td>41.0</td></tr><tr><td>&pi;&sup3;</td><td>8.3</td><td>35.5</td><td>67.5</td><td>36.3</td><td class="col-sep">6.4</td><td>30.0</td><td>56.7</td><td>34.6</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td class="col-sep">15.1</td><td>53.1</td><td>85.8</td><td>47.0</td></tr><tr><td>&pi;&sup3;X</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td></tr><tr><td>&pi;<sup>4</sup></td><td>13.6</td><td>55.3</td><td class="cell-second">83.3</td><td class="cell-second">44.5</td><td class="col-sep">12.4</td><td>48.5</td><td class="cell-second">74.5</td><td class="cell-second">43.0</td><td class="col-sep">12.0</td><td>47.3</td><td>72.3</td><td>41.7</td><td class="col-sep">22.1</td><td>66.7</td><td>92.1</td><td>51.5</td></tr><tr><td>D&eacute;j&agrave; View</td><td>11.0</td><td>46.2</td><td>77.2</td><td>37.6</td><td class="col-sep">9.8</td><td>40.2</td><td>66.9</td><td>41.3</td><td class="col-sep">8.8</td><td>37.0</td><td>63.0</td><td>39.9</td><td class="col-sep">19.1</td><td>61.8</td><td>90.3</td><td>46.9</td></tr><tr><td>DA3</td><td>10.9</td><td>38.0</td><td>65.4</td><td>32.7</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td></tr><tr><td>DA3-Nested</td><td>10.9</td><td>37.4</td><td>63.6</td><td>31.6</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td></tr><tr><td>ARROW</td><td>9.4</td><td>39.8</td><td>69.8</td><td>&mdash;</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td></tr><tr><td>Solv3R</td><td>12.9</td><td>51.1</td><td>79.3</td><td>39.2</td><td class="col-sep">11.6</td><td>43.7</td><td>68.9</td><td>42.8</td><td class="col-sep">11.1</td><td>41.8</td><td>66.7</td><td class="cell-second">42.9</td><td class="col-sep">22.0</td><td>67.0</td><td class="cell-second">92.3</td><td>47.7</td></tr><tr class="gray-row"><td>VGGT-&Omega; (orig. release)</td><td>8.1</td><td>39.0</td><td>72.9</td><td>39.4</td><td class="col-sep">4.1</td><td>27.4</td><td>58.4</td><td>27.8</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td></tr><tr><td>VGGT-&Omega;</td><td>11.8</td><td>44.2</td><td>74.4</td><td>37.8</td><td class="col-sep">6.6</td><td>30.7</td><td>59.7</td><td>27.8</td><td class="col-sep">5.3</td><td>25.9</td><td>54.4</td><td>29.0</td><td class="col-sep">22.3</td><td>65.1</td><td>91.3</td><td class="cell-second">53.0</td></tr><tr><td>VGGT-&Omega; + BA</td><td>20.5</td><td>52.8</td><td>76.7</td><td>&mdash;</td><td class="col-sep">11.6</td><td>38.5</td><td>62.5</td><td>&mdash;</td><td class="col-sep">10.5</td><td>34.7</td><td>57.9</td><td>&mdash;</td><td class="col-sep">34.0</td><td>70.9</td><td>91.9</td><td>&mdash;</td></tr><tr class="gray-row mid-sep"><td><strong>LoopMap</strong> (<i>K</i>=1)</td><td>26.5</td><td>65.9</td><td>87.9</td><td>56.8</td><td class="col-sep">23.3</td><td>57.4</td><td>80.7</td><td>56.9</td><td class="col-sep">22.4</td><td>55.8</td><td>78.2</td><td>56.5</td><td class="col-sep">37.6</td><td>77.3</td><td>94.9</td><td>59.8</td></tr><tr class="gray-row"><td><strong>LoopMap</strong> (<i>K</i>=4)</td><td>46.2</td><td>80.8</td><td>93.9</td><td>67.0</td><td class="col-sep">41.0</td><td>75.3</td><td>89.9</td><td>73.8</td><td class="col-sep">41.5</td><td>75.3</td><td>89.0</td><td>77.2</td><td class="col-sep">52.1</td><td>83.6</td><td>96.7</td><td>61.1</td></tr><tr class="gray-row"><td><strong>LoopMap</strong> (<i>K</i>=32)</td><td>47.3</td><td>82.1</td><td>94.7</td><td>68.0</td><td class="col-sep">42.1</td><td>77.1</td><td>91.3</td><td>75.7</td><td class="col-sep">42.5</td><td>78.1</td><td>91.8</td><td>81.0</td><td class="col-sep">52.3</td><td>83.8</td><td>96.7</td><td>61.5</td></tr><tr class="ours-row"><td><strong>LoopMap</strong> (adaptive)</td><td class="cell-first">47.5</td><td class="cell-first">82.2</td><td class="cell-first">94.8</td><td class="cell-first">67.9</td><td class="cell-first col-sep">42.4</td><td class="cell-first">77.3</td><td class="cell-first">91.3</td><td class="cell-first">76.1</td><td class="cell-first col-sep">43.1</td><td class="cell-first">78.3</td><td class="cell-first">91.9</td><td class="cell-first">81.1</td><td class="cell-first col-sep">52.5</td><td class="cell-first">83.9</td><td class="cell-first">96.8</td><td class="cell-first">61.2</td></tr><tr class="gray-row"><td><strong>LoopMap</strong> + BA</td><td>47.6</td><td>81.2</td><td>94.4</td><td>&mdash;</td><td class="col-sep">44.8</td><td>77.9</td><td>91.3</td><td>&mdash;</td><td class="col-sep">46.4</td><td>79.5</td><td>92.1</td><td>&mdash;</td><td class="col-sep">49.4</td><td>81.6</td><td>96.0</td><td>&mdash;</td></tr></tbody>
+      </table>
+    </div>
+    <p class="subtle-note" style="margin-top:8px;">Long-context reconstruction (15 datasets across view-count bands) and full collections (11 datasets with &le; 2,048 frames per scene). Rows are grouped into optimization-based SfM pipelines, learned baselines, and LoopMap; grey rows are unranked. Ranking per column: <span class="legend-chip cell-first">1st</span> <span class="legend-chip cell-second">2nd</span>.</p>
+    </div>
+    <div class="table-wrap" data-bpanel="slam" hidden>
+      <div class="table-wrap-inline full-scroll">
+      <table class="rtable rtable-full rtable-sticky"><thead>
+      <tr class="grp-row">
+        <th rowspan="2">Method</th>
+        <th colspan="3" class="grp-head">ATE [m] &darr;</th>
+        <th colspan="2" class="grp-head col-sep">ATE [cm] &darr;</th>
+        <th colspan="2" class="grp-head col-sep">W-AUC@10&nbsp;m &uarr;</th>
+        <th colspan="2" class="grp-head col-sep">AUC@5&nbsp;cm &uarr;</th>
+        <th rowspan="2" class="col-sep">Mean Rank &darr;</th>
+      </tr>
+      <tr>
+        <th>KITTI</th><th>Oxford Spires</th><th>VBR</th>
+        <th class="col-sep">TUM RGB-D</th><th>Bonn</th>
+        <th class="col-sep">LaMAR</th><th>CroCoDL</th>
+        <th class="col-sep">ETH3D-SLAM</th><th>EuRoC</th>
+      </tr>
+    </thead><tbody><tr><td>VGGT-&mu;</td><td>127.59</td><td>11.22</td><td>28.82</td><td class="col-sep">12.70</td><td>5.71</td><td class="col-sep">43.3</td><td>36.2</td><td class="col-sep">13.6</td><td>2.8</td><td class="col-sep">9.78</td></tr><tr><td>MetricTrail</td><td>14.27</td><td>2.25</td><td>33.70</td><td class="col-sep">8.75</td><td>9.81</td><td class="col-sep">89.2</td><td>81.4</td><td class="col-sep">24.4</td><td>0.6</td><td class="col-sep">7.67</td></tr><tr><td>AMB3R-SLAM (VGGT-&Omega;)</td><td>19.24</td><td>1.97</td><td>9.22</td><td class="col-sep">4.16</td><td>2.08</td><td class="col-sep">88.9</td><td>88.3</td><td class="col-sep">31.7</td><td>14.7</td><td class="col-sep">5.33</td></tr><tr><td>AMB3R-SLAM (DA3)</td><td>13.44</td><td>2.43</td><td>7.26</td><td class="cell-second col-sep">2.29</td><td class="cell-first">1.28</td><td class="col-sep">88.2</td><td>90.8</td><td class="col-sep">43.9</td><td>20.4</td><td class="col-sep">3.67</td></tr><tr><td>VidMap</td><td>29.59</td><td class="cell-first">0.11</td><td class="cell-first">1.25</td><td class="col-sep">3.63</td><td>5.76</td><td class="cell-first col-sep">92.9</td><td class="cell-second">93.5</td><td class="col-sep">35.9</td><td class="cell-first">42.7</td><td class="col-sep">3.67</td></tr><tr><td>Xtream</td><td class="cell-second">9.98</td><td>1.23</td><td>5.39</td><td class="col-sep">2.41</td><td>1.47</td><td class="col-sep">90.3</td><td>84.5</td><td class="col-sep">48.0</td><td>14.0</td><td class="cell-second col-sep">3.56</td></tr><tr class="mid-sep"><td>HorizonStream</td><td>17.78</td><td>15.33</td><td>25.33</td><td class="col-sep">3.76</td><td>6.20</td><td class="col-sep">65.9</td><td>64.4</td><td class="col-sep">5.7</td><td>0.3</td><td class="col-sep">8.56</td></tr><tr><td>LingBot-Map</td><td>28.49</td><td>8.28</td><td>28.66</td><td class="col-sep">4.41</td><td>4.59</td><td class="col-sep">30.5</td><td>35.4</td><td class="col-sep">18.9</td><td>3.5</td><td class="col-sep">9.00</td></tr><tr><td>LingBot-Map 2</td><td>18.77</td><td>3.58</td><td>16.54</td><td class="col-sep">3.69</td><td>3.75</td><td class="col-sep">55.3</td><td>65.3</td><td class="col-sep">21.4</td><td>5.9</td><td class="col-sep">6.89</td></tr><tr><td>&pi;<sup>4</sup></td><td>153.42</td><td>3.27</td><td>27.10</td><td class="col-sep">4.03</td><td>4.20</td><td class="col-sep">63.8</td><td>86.3</td><td class="cell-second col-sep">51.0</td><td>24.6</td><td class="col-sep">6.33</td></tr><tr><td>Solv3R</td><td>113.70</td><td>&mdash;</td><td>&mdash;</td><td class="col-sep">2.49</td><td>1.46</td><td class="col-sep">&mdash;</td><td>65.4</td><td class="col-sep">&mdash;</td><td>&mdash;</td><td class="col-sep">&mdash;</td></tr><tr class="gray-row mid-sep"><td><strong>LoopMap</strong> (<i>K</i>=1)</td><td>42.31</td><td>3.04</td><td>12.20</td><td class="col-sep">1.90</td><td>1.61</td><td class="col-sep">50.6</td><td>81.7</td><td class="col-sep">52.8</td><td>33.9</td><td class="col-sep">(4.67)</td></tr><tr class="gray-row"><td><strong>LoopMap</strong> (<i>K</i>=4)</td><td>4.67</td><td>0.33</td><td>2.74</td><td class="col-sep">1.43</td><td>1.27</td><td class="col-sep">88.4</td><td>95.9</td><td class="col-sep">59.7</td><td>41.1</td><td class="col-sep">(1.78)</td></tr><tr class="ours-row"><td><strong>LoopMap</strong> (adaptive)</td><td class="cell-first">3.85</td><td class="cell-second">0.24</td><td class="cell-second">2.83</td><td class="cell-first col-sep">1.47</td><td class="cell-second">1.31</td><td class="cell-second col-sep">90.5</td><td class="cell-first">96.1</td><td class="cell-first col-sep">59.5</td><td class="cell-second">40.6</td><td class="cell-first col-sep">1.56</td></tr><tr class="gray-row"><td><strong>LoopMap</strong> + BA</td><td>4.41</td><td>0.15</td><td>2.83</td><td class="col-sep">2.22</td><td>1.76</td><td class="col-sep">92.8</td><td>96.7</td><td class="col-sep">56.3</td><td>24.9</td><td class="col-sep">(1.67)</td></tr></tbody></table>
+    </div>
+    <p class="subtle-note" style="margin-top:8px;">Monocular SLAM across 9 benchmarks (up to 18K frames; zero SLAM-specific training for LoopMap). Rows are grouped into optimization-based/hybrid systems, pure feedforward baselines, and LoopMap; grey LoopMap variants are unranked, with swap-in mean ranks in parentheses. Ranking per column: <span class="legend-chip cell-first">1st</span> <span class="legend-chip cell-second">2nd</span>.</p>
+    </div>
+    <div class="table-wrap" data-bpanel="nvs" hidden>
+      <div class="table-wrap-inline full-scroll">
+      <table class="rtable rtable-full rtable-nvs"><thead>
+      <tr>
+        <th rowspan="2">Init.</th>
+        <th rowspan="2">Method</th>
+        <th colspan="3" class="th-grp">Cam. opt. on</th>
+        <th colspan="3" class="th-grp col-sep">Cam. opt. off</th>
+      </tr>
+      <tr>
+        <th>PSNR&uarr;</th><th>SSIM&uarr;</th><th>LPIPS&darr;</th>
+        <th class="col-sep">PSNR&uarr;</th><th>SSIM&uarr;</th><th>LPIPS&darr;</th>
+      </tr>
+    </thead><tbody><tr><td rowspan="3" class="td-group"><strong>Random</strong><br><span class="k-tag" style="margin:0;">100k pts</span></td><td class="td-method">VGGT-&Omega;</td><td>25.99</td><td>0.752</td><td>0.242</td><td class="col-sep">23.26</td><td>0.613</td><td>0.314</td></tr><tr><td class="td-method">COLMAP</td><td class="cell-first">28.14</td><td class="cell-first">0.845</td><td class="cell-first">0.174</td><td class="col-sep cell-first">27.84</td><td class="cell-first">0.834</td><td class="cell-first">0.180</td></tr><tr class="ours-row"><td class="td-method"><strong><strong>LoopMap</strong></strong></td><td class="cell-second"><strong>28.07</strong></td><td class="cell-first"><strong>0.845</strong></td><td class="cell-second"><strong>0.177</strong></td><td class="col-sep cell-second"><strong>26.36</strong></td><td class="cell-second"><strong>0.776</strong></td><td class="cell-second"><strong>0.212</strong></td></tr><tr><td rowspan="3" class="td-group"><strong>Geometry</strong><br><span class="k-tag" style="margin:0;">COLMAP pt count</span></td><td class="td-method">VGGT-&Omega;</td><td>26.36</td><td>0.765</td><td>0.229</td><td class="col-sep">23.52</td><td>0.619</td><td>0.303</td></tr><tr><td class="td-method">COLMAP</td><td class="cell-first">28.68</td><td class="cell-second">0.857</td><td class="cell-first">0.163</td><td class="col-sep cell-first">28.36</td><td class="cell-first">0.845</td><td class="cell-first">0.169</td></tr><tr class="ours-row"><td class="td-method"><strong><strong>LoopMap</strong></strong></td><td class="cell-second"><strong>28.40</strong></td><td class="cell-first"><strong>0.858</strong></td><td class="cell-second"><strong>0.164</strong></td><td class="col-sep cell-second"><strong>26.64</strong></td><td class="cell-second"><strong>0.787</strong></td><td class="cell-second"><strong>0.200</strong></td></tr></tbody></table>
+    </div>
+    <p class="subtle-note" style="margin-top:8px;">Novel view synthesis with 3DGS-MCMC on Mip-NeRF 360 (9 scenes), initialized with each method's cameras and either 100k random points or geometry matched to COLMAP's point count. Cam.&nbsp;opt.: whether 3DGS refines train poses and aligns test poses. Ranking within each initialization: <span class="legend-chip cell-first">1st</span> <span class="legend-chip cell-second">2nd</span>.</p>
+    </div>
+    <div class="table-wrap" data-bpanel="paradigms" hidden>
+      <div class="table-wrap-inline full-scroll">
+      <table class="rtable rtable-full rtable-nvs"><thead>
+      <tr>
+        <th rowspan="2">Paradigm</th>
+        <th rowspan="2">Method</th>
+        <th colspan="2" class="th-grp">CroCoDL</th>
+        <th colspan="2" class="th-grp col-sep">EuRoC</th>
+        <th colspan="2" class="th-grp col-sep">ETH3D SLAM</th>
+        <th colspan="2" class="th-grp col-sep">Oxford Spires</th>
+      </tr>
+      <tr>
+        <th>@1&deg;</th><th>@5&deg;</th>
+        <th class="col-sep">@1&deg;</th><th>@5&deg;</th>
+        <th class="col-sep">@1&deg;</th><th>@5&deg;</th>
+        <th class="col-sep">@1&deg;</th><th>@5&deg;</th>
+      </tr>
+    </thead><tbody><tr><td rowspan="3" class="td-group"><strong>Global</strong></td><td class="td-method">COLMAP</td><td class="cell-second">36.9</td><td class="cell-second">70.7</td><td class="col-sep cell-first">28.1</td><td class="cell-first">81.0</td><td class="col-sep cell-second">38.2</td><td class="cell-second">64.8</td><td class="col-sep cell-second">50.8</td><td class="cell-second">78.6</td></tr><tr><td class="td-method">Solv3R</td><td>3.7</td><td>45.4</td><td class="col-sep">3.3</td><td>57.8</td><td class="col-sep">0.4</td><td>25.6</td><td class="col-sep">5.3</td><td>48.7</td></tr><tr class="ours-row"><td class="td-method"><strong><strong>LoopMap</strong></strong></td><td class="cell-first"><strong>38.1</strong></td><td class="cell-first"><strong>83.1</strong></td><td class="col-sep cell-second"><strong>25.1</strong></td><td class="cell-second"><strong>79.6</strong></td><td class="col-sep cell-first"><strong>39.6</strong></td><td class="cell-first"><strong>79.8</strong></td><td class="col-sep cell-first"><strong>51.2</strong></td><td class="cell-first"><strong>89.4</strong></td></tr><tr><td rowspan="3" class="td-group"><strong>Incremental</strong></td><td class="td-method">COLMAP</td><td class="cell-second">32.1</td><td class="cell-second">63.0</td><td class="col-sep cell-first">28.0</td><td class="cell-first">81.0</td><td class="col-sep cell-second">38.5</td><td class="cell-second">67.1</td><td class="col-sep cell-second">46.8</td><td class="cell-second">72.3</td></tr><tr><td class="td-method">Solv3R</td><td>3.7</td><td>43.2</td><td class="col-sep">3.2</td><td>57.6</td><td class="col-sep">0.4</td><td>24.6</td><td class="col-sep">3.9</td><td>40.7</td></tr><tr class="ours-row"><td class="td-method"><strong><strong>LoopMap</strong></strong></td><td class="cell-first"><strong>37.4</strong></td><td class="cell-first"><strong>82.3</strong></td><td class="col-sep cell-second"><strong>23.1</strong></td><td class="cell-second"><strong>75.8</strong></td><td class="col-sep cell-first"><strong>38.8</strong></td><td class="cell-first"><strong>79.2</strong></td><td class="col-sep cell-first"><strong>49.8</strong></td><td class="cell-first"><strong>86.8</strong></td></tr><tr><td rowspan="3" class="td-group"><strong>Hierarchical</strong></td><td class="td-method">COLMAP</td><td class="cell-second">10.3</td><td>30.7</td><td class="col-sep cell-second">16.8</td><td class="cell-second">74.3</td><td class="col-sep cell-second">29.1</td><td class="cell-second">60.9</td><td class="col-sep cell-second">23.5</td><td class="cell-second">53.9</td></tr><tr><td class="td-method">Solv3R</td><td>3.8</td><td class="cell-second">45.4</td><td class="col-sep">3.2</td><td>57.8</td><td class="col-sep">0.4</td><td>24.5</td><td class="col-sep">5.6</td><td>49.2</td></tr><tr class="ours-row"><td class="td-method"><strong><strong>LoopMap</strong></strong></td><td class="cell-first"><strong>37.1</strong></td><td class="cell-first"><strong>81.6</strong></td><td class="col-sep cell-first"><strong>24.1</strong></td><td class="cell-first"><strong>79.0</strong></td><td class="col-sep cell-first"><strong>38.8</strong></td><td class="cell-first"><strong>77.2</strong></td><td class="col-sep cell-first"><strong>48.3</strong></td><td class="cell-first"><strong>88.8</strong></td></tr><tr><td rowspan="4" class="td-group"><strong>Multi-session</strong></td><td class="td-method">Solv3R merge</td><td class="cell-second">2.5</td><td class="cell-second">52.6</td><td class="col-sep cell-second">2.6</td><td class="cell-second">57.3</td><td class="col-sep cell-second">0.2</td><td class="cell-second">24.1</td><td class="col-sep cell-second">7.3</td><td class="cell-second">51.8</td></tr><tr class="gray-row"><td class="td-method">Solv3R joint</td><td>2.5</td><td>52.5</td><td class="col-sep">2.6</td><td>57.4</td><td class="col-sep">0.1</td><td>24.3</td><td class="col-sep">7.1</td><td>50.9</td></tr><tr class="ours-row"><td class="td-method"><strong><strong>LoopMap</strong> merge</strong></td><td class="cell-first"><strong>50.3</strong></td><td class="cell-first"><strong>88.7</strong></td><td class="col-sep cell-first"><strong>19.7</strong></td><td class="cell-first"><strong>78.5</strong></td><td class="col-sep cell-first"><strong>40.0</strong></td><td class="cell-first"><strong>68.7</strong></td><td class="col-sep cell-first"><strong>51.2</strong></td><td class="cell-first"><strong>89.1</strong></td></tr><tr class="gray-row"><td class="td-method"><strong><strong>LoopMap</strong> joint</strong></td><td>50.9</td><td>88.9</td><td class="col-sep">20.2</td><td>78.8</td><td class="col-sep">48.5</td><td>85.7</td><td class="col-sep">51.0</td><td>89.2</td></tr></tbody></table>
+    </div>
+    <p class="subtle-note" style="margin-top:8px;">Pose AUC (%) on multi-session datasets whose ground truth does not come from SfM. Multi-session rows score pairs of views from different sessions; grey <em>joint</em> rows solve all sessions of a scene at once and are unranked. Ranking within each block: <span class="legend-chip cell-first">1st</span> <span class="legend-chip cell-second">2nd</span>.</p>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="citation">
+  <div class="kicker">Reference</div>
+  <h2>BibTeX</h2>
+  <div class="bib">
+    <button type="button" class="btn btn-copy">Copy</button>
+    <pre><code>@misc{pan2026loopmap,
+  title  = {Structure-from-Motion by Looping a Feedforward Transformer},
+  author = {Pan, Linfei and Rota Bul{\`o}, Samuel and Keetha, Nikhil
+            and Zauss, Duncan and Zhang, Yuchen and Lopez-Antequera, Manuel
+            and Hedman, Peter and Kontschieder, Peter and Sch{\&quot;o}nberger, Johannes},
+  year   = {2026}
+}</code></pre>
+  </div>
+</section>
+</main>
+
+<footer class="footer wrap">
+  LoopMap &middot; Copyright &copy; 2026 Meta Platforms, Inc. &middot;
+  <a href="https://opensource.fb.com/legal/terms" target="_blank" rel="noopener noreferrer">Terms of Use</a> &middot;
+  <a href="https://opensource.fb.com/legal/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
+</footer>
+
+
+<script>
+(function () {
+  // 1. Theme toggle
+  var btn = document.getElementById('theme-toggle');
+  var root = document.documentElement;
+  if (btn) {
+    btn.addEventListener('click', function () {
+      var d = root.classList.toggle('dark');
+      try { localStorage.setItem('loopmap-theme', d ? 'dark' : 'light'); } catch (e) {}
+      btn.setAttribute('aria-pressed', String(d));
+      window.dispatchEvent(new CustomEvent('mv-theme', { detail: { dark: d } }));
+    });
+  }
+
+  // 2. Scene card galleries
+  var isMobileDevice = function () {
+    return !!(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches) ||
+           /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  };
+  function part(cls, eid) { return document.querySelector('.' + cls + '[data-eid="' + eid + '"]'); }
+  var galleries = [];
+  document.querySelectorAll('.rc-gallery').forEach(function (gallery) {
+    var g = { el: gallery, stage: gallery.querySelector('.rc-stage'), shown: null, visible: !window.IntersectionObserver, pending: false };
+    g.load = function () {
+      if (!g.visible) { g.pending = true; return; }
+      g.pending = false;
+      var viewerWrap = part('rc-viewer', g.shown);
+      var mv = viewerWrap && viewerWrap.querySelector('.mv');
+      if (!mv) return;
+      var run = function () {
+        if (!mv._mv) {
+          g.pending = true;
+          setTimeout(function () { if (g.visible && g.pending) g.load(); }, 60);
+          return;
+        }
+        // On mobile devices, avoid automatic large downloads; require explicit tap on the Load button unless already cached.
+        if (isMobileDevice() && mv._mv.scene && mv._mv.scene._lazy) return;
+        mv._mv.visible = true;
+        mv._mv.userClosed = false;
+        mv._mv.activate();
+      };
+      requestAnimationFrame(run);
+    };
+    g.select = function (eid, scroll) {
+      if (eid !== g.shown) {
+        if (g.shown) {
+          var oldMv = part('rc-viewer', g.shown).querySelector('.mv');
+          if (oldMv._mv) { oldMv._mv.visible = false; oldMv._mv.deactivate(); }
+          part('rc-viewer', g.shown).hidden = true;
+          part('rc-detail', g.shown).hidden = true;
+          part('rc-card', g.shown).setAttribute('aria-pressed', 'false');
+        }
+        g.shown = eid;
+        g.stage.classList.add('has-scene');
+        part('rc-viewer', eid).hidden = false;
+        part('rc-detail', eid).hidden = false;
+        part('rc-card', eid).setAttribute('aria-pressed', 'true');
+        g.load();
+      }
+      if (scroll) gallery.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    gallery.querySelectorAll('.rc-card').forEach(function (card) {
+      card.addEventListener('click', function () { g.visible = true; g.select(card.getAttribute('data-eid'), false); });
+    });
+    if (window.IntersectionObserver) {
+      new IntersectionObserver(function (entries) {
+        g.visible = entries[0].isIntersecting;
+        if (g.visible && g.pending) g.load();
+      }, { rootMargin: '200px 0px' }).observe(g.stage);
+    }
+    galleries.push(g);
+  });
+  function fromHash() {
+    var key = decodeURIComponent(location.hash.slice(1));
+    var card = part('rc-card', key) || document.querySelector('.rc-card[data-scene="' + key + '"]');
+    if (!card) return;
+    galleries.forEach(function (g) { if (g.el.contains(card)) g.select(card.getAttribute('data-eid'), true); });
+  }
+  window.addEventListener('hashchange', fromHash);
+  document.querySelectorAll('.topbar a[href^="#lc-"], .topbar a[href^="#par-"]').forEach(function (a) {
+    a.addEventListener('click', function (e) { e.preventDefault(); history.replaceState(null, '', a.getAttribute('href')); fromHash(); });
+  });
+  if (location.hash) fromHash();
+  galleries.forEach(function (g) {
+    var first = g.el.querySelector('.rc-card');
+    if (!g.shown && first) g.select(first.getAttribute('data-eid'), false);
+  });
+  var retryPendingGalleries = function () {
+    galleries.forEach(function (g) { if (g.visible && g.pending) g.load(); });
+  };
+  document.addEventListener('DOMContentLoaded', retryPendingGalleries);
+  window.addEventListener('load', retryPendingGalleries);
+
+  // 3. Per-scene K slider <-> comparison table sync
+  document.addEventListener('mv-step', function (e) {
+    var parts = e.detail.id.split('/');
+    if (parts[0] !== 'reconstruction') return;
+    var fig = document.getElementById('tab-' + parts[1]);
+    if (!fig) return;
+    var kName = e.detail.name;
+    var m = JSON.parse(fig.getAttribute('data-metrics'))[kName];
+    if (m) {
+      var row = fig.querySelector('tr.lm-row');
+      row.querySelector('.lm-k').textContent = kName;
+      var tds = row.querySelectorAll('td');
+      m.forEach(function (v, i) { if (tds[i + 1]) tds[i + 1].textContent = v; });
+      fig.querySelectorAll('details.allk tr[data-k]').forEach(function (tr) {
+        tr.classList.toggle('current', tr.getAttribute('data-k') === kName);
+      });
+    }
+  });
+
+  // 4. Segmented benchmark tabs (+ quick-jump links from teaser scorecard)
+  function activateBenchTab(key) {
+    document.querySelectorAll('[data-btab]').forEach(function (t) {
+      t.setAttribute('aria-selected', String(t.getAttribute('data-btab') === key));
+    });
+    document.querySelectorAll('[data-bpanel]').forEach(function (p) {
+      p.hidden = p.getAttribute('data-bpanel') !== key;
+    });
+  }
+  document.querySelectorAll('[data-btab]').forEach(function (tab) {
+    tab.addEventListener('click', function () { activateBenchTab(tab.getAttribute('data-btab')); });
+  });
+  document.querySelectorAll('[data-jump-btab]').forEach(function (link) {
+    link.addEventListener('click', function (e) {
+      e.preventDefault();
+      activateBenchTab(link.getAttribute('data-jump-btab'));
+      var sec = document.getElementById('benchmarks');
+      if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+
+  // 5. BibTeX copy
+  document.querySelectorAll('.btn-copy').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var t = b.parentNode.querySelector('code').textContent;
+      function done() { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1500); }
+      if (navigator.clipboard) navigator.clipboard.writeText(t).then(done);
+      else {
+        var r = document.createRange(); r.selectNodeContents(b.parentNode.querySelector('code'));
+        var s = getSelection(); s.removeAllRanges(); s.addRange(r);
+        document.execCommand('copy'); s.removeAllRanges(); done();
+      }
+    });
+  });
+})();
+</script>
+
+</body>
+</html>

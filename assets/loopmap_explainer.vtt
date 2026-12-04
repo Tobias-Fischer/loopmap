@@ -1,0 +1,261 @@
+WEBVTT
+
+00:00:00.600 --> 00:00:03.618
+Structure-from-Motion by Looping a Feedforward Transformer.
+
+00:00:03.968 --> 00:00:05.210
+This is LoopMap.
+
+00:00:05.810 --> 00:00:09.297
+Classical Structure-from-Motion pipelines are optimization-based.
+
+00:00:09.647 --> 00:00:14.245
+They first match local features across image pairs, and verify the matches
+geometrically.
+
+00:00:14.595 --> 00:00:16.727
+The verified pairs form a view graph.
+
+00:00:17.077 --> 00:00:21.806
+Incremental methods, like COLMAP, then add one image at a time, with repeated bundle
+adjustment.
+
+00:00:22.156 --> 00:00:26.816
+Global methods, like GLOMAP, solve for all rotations first, and then for all positions
+jointly.
+
+00:00:27.166 --> 00:00:31.138
+Nearly all of these steps are iterative optimizations of geometric errors.
+
+00:00:32.739 --> 00:00:41.838
+Feedforward models such as VGGT-Ω replace this pipeline with a single network, which
+maps the images directly to cameras and dense geometry, in one pass.
+
+00:00:42.188 --> 00:00:46.438
+But it tries to solve every input in a single shot, no matter how hard the problem is.
+
+00:00:46.788 --> 00:00:53.280
+As the view-graph radius grows, meaning more hops between images that do not overlap
+directly, their accuracy drops sharply.
+
+00:00:53.630 --> 00:00:58.167
+GLUEMAP, which combines feedforward methods with classical optimization, degrades far
+less.
+
+00:00:59.767 --> 00:01:02.292
+So the two families have complementary strengths.
+
+00:01:02.642 --> 00:01:10.073
+Classical pipelines remain robust for thousands of images, and are accurate at strict
+thresholds, because they keep refining until they converge.
+
+00:01:10.423 --> 00:01:19.278
+But they chain many hand-tuned stages, and need reliable matches, which are hard to find
+with low overlap or low texture. With low parallax, matches exist, but the tracks become
+
+00:01:19.278 --> 00:01:19.828
+degenerate.
+
+00:01:20.178 --> 00:01:25.849
+Feedforward models are a single network, and their learned priors keep them robust
+exactly where matching fails.
+
+00:01:26.199 --> 00:01:30.346
+But they lose accuracy at strict thresholds, and do not scale well to long sequences.
+
+00:01:30.696 --> 00:01:37.658
+LoopMap aims to close the gap in accuracy and scalability, while keeping the simplicity
+and local robustness of feedforward models.
+
+00:01:39.257 --> 00:01:46.778
+We first wanted to understand why the accuracy of feedforward models drops so heavily as
+the view-graph radius grows, and we traced it to their fixed depth.
+
+00:01:47.128 --> 00:01:54.716
+To show this, we built a controlled study on synthetic view graphs, where a view can
+only be posed by chaining relative rotations through its neighbours.
+
+00:01:55.066 --> 00:02:00.223
+A trained transformer propagates pose information by only about one hop per global-
+attention layer.
+
+00:02:00.573 --> 00:02:07.001
+So a network of fixed depth covers only a bounded radius of the view graph, and the
+depth it needs grows linearly with that radius.
+
+00:02:07.351 --> 00:02:14.261
+Looping the same network extends the radius linearly with every iteration, so it
+generalizes to arbitrary view-graph radii.
+
+00:02:15.862 --> 00:02:19.725
+LoopMap turns a pretrained feedforward model into a looped latent optimizer.
+
+00:02:20.075 --> 00:02:22.631
+The images are encoded once, into tokens X.
+
+00:02:22.981 --> 00:02:26.218
+The multi-view aggregator turns them into a latent scene state Z.
+
+00:02:26.568 --> 00:02:29.059
+Instead of decoding Z right away, we feed it back.
+
+00:02:29.409 --> 00:02:34.690
+A linear fusion layer combines it with the original image tokens, and the same
+aggregator runs again.
+
+00:02:35.040 --> 00:02:39.760
+Re-injecting the image tokens at every iteration anchors the refinement to the
+observations.
+
+00:02:40.110 --> 00:02:45.971
+The fusion starts by ignoring the state, so before post-training, every iteration
+reproduces the pretrained model.
+
+00:02:46.321 --> 00:02:49.480
+The heads can decode a reconstruction after any iteration.
+
+00:02:49.830 --> 00:02:55.687
+The recipe does not require a specific backbone: it only assumes an encoder, an
+aggregator and prediction heads.
+
+00:02:57.286 --> 00:02:59.331
+The recipe is also cheap to train.
+
+00:02:59.681 --> 00:03:03.499
+For every sample, we draw a random number of iterations, between one and four.
+
+00:03:03.849 --> 00:03:08.154
+All but the last iteration run without gradients, and only the last one is supervised.
+
+00:03:08.504 --> 00:03:11.860
+So memory equals that of a single forward pass, whatever the depth.
+
+00:03:12.210 --> 00:03:22.100
+Compared with a single pass without looping, this adds under 1% memory and 6% training
+time, and comes within one point of full unrolling, which needs 57% more memory.
+
+00:03:23.701 --> 00:03:31.744
+We post-train VGGT-Ω, a 1.15-billion-parameter model. The fusion layer adds only 0.2%
+parameters.
+
+00:03:32.094 --> 00:03:43.009
+The training data contains about 790 million images from 4.6 million real and synthetic
+scenes, with view sets of 2 to 128 images, sampled by covisibility.
+
+00:03:43.359 --> 00:03:54.296
+Two stages, 124 thousand steps in total, process 1.36 billion images. That is about half
+of what the base model saw, in roughly 40 thousand H100 GPU-hours.
+
+00:03:54.646 --> 00:04:01.875
+At test time, the encoder and heads run once, each iteration costs one aggregator pass,
+and memory does not grow with the number of iterations.
+
+00:04:03.475 --> 00:04:06.168
+At test time, LoopMap refines as long as needed.
+
+00:04:06.518 --> 00:04:12.401
+After every iteration, it measures how much its latent state changed, and stops once
+that change falls below a threshold.
+
+00:04:12.751 --> 00:04:20.484
+Easy image sets converge after about four iterations, while harder ones, like a long
+video with a large view-graph radius, automatically get more.
+
+00:04:20.834 --> 00:04:29.230
+And it stays stable far beyond its training horizon. Running 256 iterations instead of
+32 changes accuracy by only a tenth of a point.
+
+00:04:30.830 --> 00:04:35.596
+Here is KITTI sequence 00, with 1,024 frames, as LoopMap iterates.
+
+00:04:35.946 --> 00:04:43.042
+The first iterations behave like global motion averaging, or pose-graph optimization:
+they fix the overall layout of the trajectory.
+
+00:04:43.392 --> 00:04:49.028
+Later iterations act like bundle adjustment, refining local detail, without ever being
+supervised to do so.
+
+00:04:49.378 --> 00:04:52.931
+A single pass of VGGT-Ω cannot recover this layout.
+
+00:04:53.281 --> 00:05:03.617
+The same happens on a large outdoor LaMAR capture of Zurich's old town, with 512 images.
+VGGT-Ω fails here, while LoopMap recovers the layout over its iterations.
+
+00:05:05.217 --> 00:05:13.460
+On our benchmark of 23 datasets, feedforward models such as VGGT-Ω and Solv3R are
+robust, but lose accuracy at strict thresholds.
+
+00:05:13.810 --> 00:05:17.374
+Optimization-based pipelines, COLMAP and GLOMAP, are more accurate there.
+
+00:05:17.724 --> 00:05:20.051
+LoopMap is the best across all thresholds.
+
+00:05:20.401 --> 00:05:23.060
+Its dense depth and point maps are far better too.
+
+00:05:24.661 --> 00:05:29.583
+On long sequences, feedforward baselines degrade quickly, and COLMAP is the strongest
+baseline.
+
+00:05:29.933 --> 00:05:37.290
+LoopMap, trained on at most 128 views, stays accurate up to 2,000 frames, 18 points
+above COLMAP at 5°.
+
+00:05:37.640 --> 00:05:44.770
+On nine SLAM benchmarks, without any SLAM-specific training,
+it achieves the best average rank of 1.56, best on four and second on five.
+
+00:05:46.158 --> 00:05:50.661
+LoopMap's cameras and geometry are also a good starting point for novel view synthesis.
+
+00:05:51.011 --> 00:06:01.636
+Initializing Gaussian splatting on Mip-NeRF 360, with camera refinement during training,
+LoopMap beats VGGT-Ω by 2 dB, and comes within 0.3 dB of COLMAP.
+
+00:06:01.986 --> 00:06:06.485
+Without camera refinement, the gap to VGGT-Ω grows to over 3 dB.
+
+00:06:06.835 --> 00:06:14.833
+Zooming in, LoopMap's cameras give sharp flowers and leaves, close to COLMAP, while
+VGGT-Ω's poses are not accurate enough for sharp results.
+
+00:06:16.433 --> 00:06:22.791
+The gain comes from iteration, not capacity. Four loops beat a single pass through a 4×
+deeper network, at the same compute.
+
+00:06:23.141 --> 00:06:32.284
+And the recipe transfers. Looping improves Déjà View by 3.8 over its first iterate, and
+DA3 by 5.8 over its single pass, in AUC@5°.
+
+00:06:33.885 --> 00:06:42.844
+Because each update does not depend on how many iterations came before, new views or
+partial reconstructions can simply be added to the latent state and refined jointly.
+
+00:06:43.194 --> 00:06:48.226
+So the same model, without retraining, performs incremental reconstruction, adding views
+in chunks;
+
+00:06:48.576 --> 00:06:51.959
+hierarchical reconstruction, merging clusters level by level;
+
+00:06:52.309 --> 00:06:55.964
+and multi-session reconstruction, merging separately solved sessions.
+
+00:06:56.314 --> 00:07:05.286
+Incremental and hierarchical results stay within 5% of its global accuracy, and it beats
+Solv3R, a concurrent looped solver trained for these settings, in every entry.
+
+00:07:06.886 --> 00:07:13.625
+In short, LoopMap beats every optimization-based and feedforward baseline on short clips
+and long sequences, by a large margin.
+
+00:07:13.975 --> 00:07:20.757
+This holds for both camera accuracy and dense geometry, and on SLAM, it is the best or
+second-best method on every benchmark.
+
+00:07:21.107 --> 00:07:28.794
+Looping a pretrained feedforward model adds test-time compute where the problem needs
+it, and lets the network refine its reconstruction like an optimizer.
