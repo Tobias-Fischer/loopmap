@@ -1,0 +1,96 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+# All rights reserved.
+#
+# This source code is licensed under the license found in the
+# LICENSE file in the root directory of this source tree.
+
+"""Input and output validation shared by the installed commands."""
+
+import argparse
+import math
+from pathlib import Path
+
+IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
+RESIZE_POLICIES = ("strict", "stretch")
+
+
+def validate_device(device: str) -> str:
+    import torch
+
+    try:
+        torch.device(device)
+    except (RuntimeError, TypeError, ValueError) as error:
+        raise ValueError(f"invalid device: {device!r}") from error
+    return device
+
+
+def validate_num_gpus(num_gpus: int, device: str) -> None:
+    import torch
+
+    if num_gpus == 1:
+        return
+    if torch.device(device).type != "cuda":
+        raise ValueError("--num-gpus > 1 requires --device cuda")
+    if not torch.cuda.is_available():
+        raise ValueError("--num-gpus > 1 requires available CUDA GPUs")
+    available = torch.cuda.device_count()
+    if available < num_gpus:
+        raise ValueError(
+            f"--num-gpus {num_gpus} requested, but only {available} CUDA "
+            "device(s) are visible"
+        )
+
+
+def positive_int(text: str) -> int:
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return value
+
+
+def patch_multiple(text: str) -> int:
+    value = positive_int(text)
+    if value % 16:
+        raise argparse.ArgumentTypeError("must be a positive multiple of 16")
+    return value
+
+
+def nonnegative_finite(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value) or value < 0:
+        raise argparse.ArgumentTypeError("must be finite and nonnegative")
+    return value
+
+
+def image_paths(directory: Path) -> list[Path]:
+    if not directory.is_dir():
+        raise ValueError(f"not an image directory: {directory}")
+    paths = sorted(
+        p
+        for p in directory.iterdir()
+        if p.suffix.lower() in IMAGE_SUFFIXES and p.is_file()
+    )
+    if not paths:
+        raise ValueError(f"no supported images in {directory}")
+    return paths
+
+
+def output_file(path: Path) -> None:
+    if path.is_symlink() and not path.exists():
+        raise ValueError(f"output is a broken symlink: {path}")
+    if path.exists() and not path.is_file():
+        raise ValueError(f"output is not a regular file: {path}")
+    for parent in path.parents:
+        if parent.is_symlink() and not parent.exists():
+            raise ValueError(f"output parent is a broken symlink: {parent}")
+        if parent.exists() and not parent.is_dir():
+            raise ValueError(f"output parent is not a directory: {parent}")
+
+
+def empty_output_directory(path: Path) -> None:
+    if path.is_symlink() and not path.exists():
+        raise ValueError(f"output is a broken symlink: {path}")
+    if not path.exists():
+        output_file(path)
+    elif not path.is_dir() or any(path.iterdir()):
+        raise ValueError(f"output must be a new or empty directory: {path}")

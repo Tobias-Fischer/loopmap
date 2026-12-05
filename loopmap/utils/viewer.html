@@ -1,0 +1,432 @@
+<!doctype html>
+<!-- LoopMap reconstruction viewer: one GLB per decoded pass (point cloud + camera nodes from
+     loopmap.utils.visualization, all sharing one scene center) in three.js, with a pass slider and Play (like the
+     project page's K slider), point-size and camera-size controls, perspective / orthographic projection. __STEPS__ is replaced by the page that embeds it
+     with [{"step": K, "label": "...", "url": "..."}, ...] in pass order, __INITIAL__ by the index shown first. -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; }
+  body {
+    --toolbar: rgba(250, 250, 250, .96);
+    --ink: #111;
+    --muted: #5e5e5e;
+    --line: #ddd;
+    --button: #fff;
+    --hover: #fdecef;
+    --accent: #d62839;
+    color-scheme: light;
+    font-family: "DejaVu Sans", Verdana, sans-serif;
+  }
+  body.dark {
+    --toolbar: rgba(27, 32, 37, .96);
+    --ink: #f2f2f2;
+    --muted: #b9bdc3;
+    --line: #444951;
+    --button: #15191d;
+    --hover: #382125;
+    --accent: #ff8995;
+    background: #000;
+    color-scheme: dark;
+  }
+  #panel {
+    position: absolute; inset: auto 0 0; display: flex; flex-direction: column; gap: 4px;
+    background: var(--toolbar); border-top: 1px solid var(--line); padding: 8px 12px;
+    font-size: 12px; color: var(--ink); z-index: 2;
+  }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+  #panel label { display: flex; align-items: center; gap: 6px; }
+  #panel input[type=range] { width: 88px; accent-color: var(--accent); }
+  #panel #step { width: clamp(80px, 22vw, 148px); }
+  #panel button {
+    min-height: 32px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--button); color: var(--ink); font: inherit; cursor: pointer;
+  }
+  #panel button:enabled:hover { background: var(--hover); border-color: var(--accent); }
+  #panel button:disabled { opacity: .55; cursor: not-allowed; }
+  #panel :is(input, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #stepGroup { display: flex; align-items: center; gap: 6px; max-inline-size: 100%; }
+  /* Reserve space for K_stop and Pause so pass changes can't rewrap the row. */
+  #stepGroup label { min-inline-size: 0; }
+  #stepGroup #step { min-inline-size: 0; }
+  #stepValue { flex: 0 0 15ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #play { flex: 0 0 56px; }
+  #panel output, #stepValue { font-variant-numeric: tabular-nums; }
+  #sceneStats {
+    display: flex; align-items: baseline; gap: 6px 16px;
+    margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted);
+  }
+  #sceneStats .stat { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+  #sceneStats output { color: var(--ink); text-align: end; }
+  #pointCount { min-inline-size: 9ch; }
+  #cameraCount { min-inline-size: 6ch; }
+  #status { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (max-width: 520px) {
+    #sceneStats { flex-wrap: wrap; }
+    #status { flex-basis: 100%; }
+  }
+  @media (pointer: coarse) { #panel button { min-height: 44px; } }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="panel">
+  <div class="row">
+    <span id="stepGroup">
+      <label>K <input id="step" type="range" min="0" max="0" step="1" value="0" /></label>
+      <span id="stepValue"></span>
+      <button id="play">Play</button>
+    </span>
+    <label>Point size <input id="pointSize" type="range" min="0.5" max="10" step="0.5" /> <span id="pointSizeValue"></span> px</label>
+    <label>Camera size <input id="cameraSize" type="range" min="0" max="3" step="0.05" /> <span id="cameraSizeValue"></span>x</label>
+  </div>
+  <div class="row">
+    <button id="firstView">View from camera 0</button>
+    <button id="overview">Overview</button>
+    <button id="projectionToggle">Orthographic</button>
+    <button id="themeToggle">Dark mode</button>
+  </div>
+  <div id="sceneStats" aria-label="Scene statistics">
+    <span class="stat"><output id="pointCount" aria-label="Point count">—</output> points</span>
+    <span class="stat"><output id="cameraCount" aria-label="Camera count">—</output> cameras</span>
+    <span id="status" role="status">Loading…</span>
+  </div>
+</div>
+<script>
+window.__loopmapViewerReady = false;
+function __loopmapViewerFallback(message) {
+  if (window.__loopmapViewerReady) return;
+  const status = document.getElementById("status");
+  if (status) {
+    status.textContent = message;
+    status.title = message;
+  }
+}
+window.addEventListener("error", (event) => {
+  if (window.__loopmapViewerReady) return;
+  const src = event.filename || (event.target && event.target.src) || "";
+  if (!src || src.includes("three") || src.includes("jsdelivr")) {
+    __loopmapViewerFallback("3D viewer failed to load Three.js (check internet or CDN access).");
+  }
+}, true);
+setTimeout(() => {
+  __loopmapViewerFallback("3D viewer could not load Three.js (offline or CDN blocked).");
+}, 10000);
+</script>
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+window.__loopmapViewerReady = true;
+
+const STEPS = __STEPS__;
+const INITIAL = __INITIAL__;
+const PLAY_INTERVAL_MS = 700;
+
+function safeGet(key) {
+  try { return window.localStorage.getItem(key); } catch { return null; }
+}
+function safeSet(key, value) {
+  try { window.localStorage.setItem(key, String(value)); } catch {}
+}
+function resolveStepUrl(url) {
+  let base = window.location.href;
+  try {
+    if (window.parent && window.parent.location && window.parent.location.href) {
+      base = window.parent.location.href;
+    }
+  } catch {}
+  try {
+    return new URL(url, base).href;
+  } catch {
+    return url;
+  }
+}
+function disposeMaterial(material) {
+  if (!material) return;
+  if (Array.isArray(material)) {
+    for (const entry of material) disposeMaterial(entry);
+    return;
+  }
+  for (const value of Object.values(material)) {
+    if (value && value.isTexture) value.dispose();
+  }
+  material.dispose();
+}
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+// Colors are stored as the images' sRGB bytes: show them unchanged.
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+renderer.setClearColor(0xffffff, 1);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+// Perspective or orthographic view; the orbit controls drive whichever is active.
+const FOV = 50;
+const perspectiveCamera = new THREE.PerspectiveCamera(FOV, 1, 0.001, 1e5);
+const orthographicCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, -1e5, 1e5);
+let camera = perspectiveCamera;
+let orthoHeight = 1;  // the orthographic view's height (world units) at zoom 1
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+const halfFovTan = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+
+const stored = (key, fallback) => { const v = parseFloat(safeGet("loopmap." + key)); return Number.isFinite(v) ? v : fallback; };
+const pointSizeInput = document.getElementById("pointSize"), cameraSizeInput = document.getElementById("cameraSize");
+pointSizeInput.value = stored("pointSize", 2); cameraSizeInput.value = stored("cameraSize", 1);
+const statusText = document.getElementById("status");
+const pointCount = document.getElementById("pointCount"), cameraCount = document.getElementById("cameraCount");
+const firstViewButton = document.getElementById("firstView");
+const orbitHint = "Drag to orbit · Right-drag to pan · Scroll to zoom";
+function setStatus(message) {
+  statusText.textContent = message;
+  statusText.title = message;
+}
+
+// One entry per decoded pass: its GLB's root group, points and camera nodes once loaded.
+const passes = STEPS.map((step) => ({
+  ...step,
+  url: resolveStepUrl(step.url),
+  group: null,
+  points: [],
+  cameras: [],
+  promise: null,
+  failed: false,
+}));
+let current = passes.length ? Math.min(Math.max(INITIAL, 0), passes.length - 1) : -1;
+let radius = 1, center = new THREE.Vector3(), framed = false;
+
+function applyControls() {
+  const pointSize = parseFloat(pointSizeInput.value), cameraSize = parseFloat(cameraSizeInput.value);
+  document.getElementById("pointSizeValue").textContent = pointSize.toFixed(1);
+  document.getElementById("cameraSizeValue").textContent = cameraSize.toFixed(2);
+  safeSet("loopmap.pointSize", pointSize); safeSet("loopmap.cameraSize", cameraSize);
+  for (const pass of passes) {
+    for (const p of pass.points) { p.material.size = pointSize; }
+    for (const c of pass.cameras) { c.scale.setScalar(Math.max(cameraSize, 1e-6)); c.visible = cameraSize > 0; }
+  }
+}
+pointSizeInput.addEventListener("input", applyControls);
+cameraSizeInput.addEventListener("input", applyControls);
+
+// Light (white) or dark (black) background, remembered like the sliders; the button names the other mode.
+const themeButton = document.getElementById("themeToggle");
+let dark = safeGet("loopmap.darkBackground") === "1";
+function applyBackground() {
+  renderer.setClearColor(dark ? 0x000000 : 0xffffff, 1);
+  document.body.classList.toggle("dark", dark);
+  themeButton.textContent = dark ? "Light mode" : "Dark mode";
+  safeSet("loopmap.darkBackground", dark ? "1" : "0");
+}
+themeButton.addEventListener("click", () => { dark = !dark; applyBackground(); });
+applyBackground();
+
+function updateOrthographicFrustum() {
+  const aspect = perspectiveCamera.aspect, half = orthoHeight / 2;
+  orthographicCamera.left = -half * aspect; orthographicCamera.right = half * aspect;
+  orthographicCamera.top = half; orthographicCamera.bottom = -half;
+  orthographicCamera.updateProjectionMatrix();
+}
+// After a programmatic move: the orthographic view shows what the perspective view would at the target's distance.
+function matchOrthographicToDistance() {
+  if (camera !== orthographicCamera) return;
+  orthoHeight = 2 * camera.position.distanceTo(controls.target) * halfFovTan;
+  orthographicCamera.zoom = 1;
+  updateOrthographicFrustum();
+}
+function setProjection(orthographic) {
+  const from = camera, to = orthographic ? orthographicCamera : perspectiveCamera;
+  if (from !== to) {
+    const distance = from.position.distanceTo(controls.target);
+    const direction = from.position.clone().sub(controls.target).normalize();
+    to.up.copy(from.up);
+    if (orthographic) {
+      orthoHeight = 2 * distance * halfFovTan; orthographicCamera.zoom = 1; updateOrthographicFrustum();
+      to.position.copy(from.position);
+    } else {
+      // Keep the apparent scale: the distance at which the perspective view shows the orthographic height.
+      const height = orthoHeight / orthographicCamera.zoom;
+      to.position.copy(controls.target).addScaledVector(direction, height / (2 * halfFovTan));
+    }
+    to.lookAt(controls.target);
+    camera = to; controls.object = to; controls.update();
+  }
+  projectionButton.textContent = orthographic ? "Perspective" : "Orthographic";
+  safeSet("loopmap.orthographic", orthographic ? "1" : "0");
+}
+const projectionButton = document.getElementById("projectionToggle");
+projectionButton.addEventListener("click", () => setProjection(camera !== orthographicCamera));
+
+function overview() {
+  const offset = new THREE.Vector3(0.6, 0.5, 1.0).normalize().multiplyScalar(radius * 2.2);
+  camera.position.copy(center).add(offset); controls.target.copy(center); camera.up.set(0, 1, 0);
+  matchOrthographicToDistance(); controls.update();
+}
+function viewFromFirstCamera() {
+  const pass = passes[current];
+  const cameras = pass ? pass.cameras : [];
+  if (!cameras.length) return overview();
+  const node = cameras[0];
+  node.updateWorldMatrix(true, false);
+  const position = new THREE.Vector3(), quaternion = new THREE.Quaternion(), scale = new THREE.Vector3();
+  node.matrixWorld.decompose(position, quaternion, scale);
+  const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(quaternion);
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(quaternion);
+  // Slightly behind the first camera, looking along its axis at the scene's depth.
+  const depth = Math.max(center.clone().sub(position).dot(forward), radius * 0.5);
+  camera.position.copy(position).addScaledVector(forward, -0.15 * depth);
+  camera.up.copy(up); controls.target.copy(position).addScaledVector(forward, depth);
+  matchOrthographicToDistance(); controls.update();
+}
+firstViewButton.onclick = viewFromFirstCamera;
+document.getElementById("overview").onclick = overview;
+
+// Every pass's GLB shares the scene center, so stepping keeps the view; the first loaded pass frames it.
+function frame(pass) {
+  const box = new THREE.Box3();
+  for (const p of pass.points) box.expandByObject(p);
+  if (box.isEmpty()) box.setFromObject(pass.group);
+  const sphere = box.getBoundingSphere(new THREE.Sphere());
+  center = sphere.center; radius = Math.max(sphere.radius, 1e-3);
+  perspectiveCamera.near = radius * 1e-3; perspectiveCamera.far = radius * 100; perspectiveCamera.updateProjectionMatrix();
+  orthographicCamera.near = -radius * 100; orthographicCamera.far = radius * 100;
+  viewFromFirstCamera();
+  if (safeGet("loopmap.orthographic") === "1") setProjection(true);
+  framed = true;
+}
+
+function load(index) {
+  const pass = passes[index];
+  if (pass.promise) return pass.promise;
+  pass.promise = new Promise((resolve) => {
+    new GLTFLoader().load(pass.url, (gltf) => {
+      pass.group = gltf.scene;
+      pass.group.visible = false;
+      gltf.scene.traverse((object) => {
+        if (object.isPoints) {
+          disposeMaterial(object.material);
+          object.material = new THREE.PointsMaterial({ vertexColors: true, sizeAttenuation: false, size: 2 });
+          pass.points.push(object);
+        } else if (object.isMesh) {
+          disposeMaterial(object.material);
+          object.material = new THREE.MeshBasicMaterial({ vertexColors: true });
+        }
+        if (/^camera_\d+$/.test(object.name)) pass.cameras.push(object);
+      });
+      pass.cameras.sort((a, b) => Number(a.name.slice(7)) - Number(b.name.slice(7)));
+      scene.add(pass.group);
+      applyControls();
+      resolve();
+      show(current);
+    }, undefined, () => {
+      pass.failed = true;
+      if (current === index) show(index);
+      resolve();
+    });
+  });
+  return pass.promise;
+}
+
+const stepInput = document.getElementById("step"), stepValue = document.getElementById("stepValue");
+stepInput.max = String(Math.max(passes.length - 1, 0));
+if (passes.length < 2) document.getElementById("stepGroup").style.display = "none";
+
+function show(index) {
+  if (index < 0 || index >= passes.length) {
+    firstViewButton.disabled = true;
+    setStatus("No passes to display.");
+    return;
+  }
+  current = index;
+  stepInput.value = String(index);
+  const pass = passes[index];
+  stepValue.textContent = stepValue.title = pass.label;
+  if (!pass.group) {
+    firstViewButton.disabled = true;
+    pointCount.value = cameraCount.value = "—";
+    setStatus(pass.failed ? "Could not load " + pass.label : "Loading " + pass.label + "…");
+    if (!pass.failed) load(index);
+    return;
+  }
+  for (const other of passes) if (other.group) other.group.visible = other === pass;
+  if (!framed) frame(pass);
+  firstViewButton.disabled = pass.cameras.length === 0;
+  const count = pass.points.reduce((n, p) => n + p.geometry.attributes.position.count, 0);
+  pointCount.value = count.toLocaleString();
+  cameraCount.value = pass.cameras.length.toLocaleString();
+  const loaded = passes.filter((p) => p.group || p.failed).length;
+  setStatus(loaded < passes.length ? "Loading passes " + loaded + "/" + passes.length + "…" : orbitHint);
+}
+stepInput.addEventListener("input", () => show(parseInt(stepInput.value, 10)));
+
+// Play cycles through loaded passes (wrapping around), stopping if fewer than two are loadable.
+const playButton = document.getElementById("play");
+let timer = null;
+function countLoadablePasses() {
+  return passes.filter((p) => !p.failed).length;
+}
+function nextLoadedPass(from) {
+  for (let offset = 1; offset < passes.length; offset++) {
+    const idx = (from + offset) % passes.length;
+    if (passes[idx].group) return idx;
+  }
+  return -1;
+}
+function stopPlaying() { clearInterval(timer); timer = null; playButton.textContent = "Play"; }
+playButton.addEventListener("click", () => {
+  if (timer) return stopPlaying();
+  if (countLoadablePasses() < 2) return;
+  playButton.textContent = "Pause";
+  timer = setInterval(() => {
+    if (countLoadablePasses() < 2) {
+      stopPlaying();
+      return;
+    }
+    const next = nextLoadedPass(current);
+    if (next !== -1) show(next);
+  }, PLAY_INTERVAL_MS);
+});
+stepInput.addEventListener("pointerdown", stopPlaying);
+stepInput.addEventListener("keydown", stopPlaying);
+
+// The shown pass first, then the others in pass order (one at a time).
+show(current);
+if (current >= 0) {
+  load(current).then(async () => { for (let index = 0; index < passes.length; index++) await load(index); show(current); });
+}
+
+function resize() {
+  const w = window.innerWidth, h = Math.max(window.innerHeight - document.getElementById("panel").offsetHeight, 1);
+  renderer.setSize(w, h);
+  perspectiveCamera.aspect = w / h; perspectiveCamera.updateProjectionMatrix(); updateOrthographicFrustum();
+}
+window.addEventListener("resize", resize);
+const panelObserver = new ResizeObserver(resize);
+panelObserver.observe(document.getElementById("panel"));  // the toolbar's rows may wrap
+resize();
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+
+window.addEventListener("pagehide", () => {
+  stopPlaying();
+  renderer.setAnimationLoop(null);
+  window.removeEventListener("resize", resize);
+  panelObserver.disconnect();
+  controls.dispose();
+  for (const pass of passes) {
+    if (!pass.group) continue;
+    pass.group.traverse((object) => {
+      if (object.geometry) object.geometry.dispose();
+      if (object.material) disposeMaterial(object.material);
+    });
+  }
+  renderer.dispose();
+});
+</script>
+</body>
+</html>

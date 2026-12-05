@@ -1,0 +1,17 @@
+# LoopMap model contracts
+
+## Model inputs and heads
+
+Images have shape `(B, F, 3, H, W)` in `[0, 1]`; height and width must be positive multiples of the patch size. Strided batches and frame axes are supported. Dense decoding uses four aggregator taps in strictly increasing layer order (shallowest to deepest). Each tap must supply `(B, F, T, C)` for the images being decoded, with `T = patch_token_start + (H / patch_size) * (W / patch_size)`. The patch size and dense positional-embedding widths (`out_channels` and `features`) must be positive multiples of four.
+
+The released camera head emits translation, quaternion in `(x, y, z, w)` order, and vertical/horizontal FoV in radians. The pose must have a nonzero quaternion and each pinhole FoV must be in `(0, π)` to decode to valid geometry. The released dense head uses `exp` for depth in the FP32 decode path; finite logits alone do not ensure finite decoded values. These transforms preserve the released checkpoint arithmetic and do not replace invalid predictions.
+
+## Memory-efficient inference
+
+Configure `MemoryEfficientInference` on the model and run without autograd on an eval model. `chunk_tokens` must be an integer of at least 8,192 whether passed directly or through `from_mapping`. It targets token rows **across the batch** for image encoding, latent fusion and frame blocks: chunks are composed of whole frames, so a single frame can exceed the target. Global blocks instead limit **query positions per sample** to `chunk_tokens`, and register blocks process the entire camera/register sequence. The device always holds the active residual stream and global K/V; memory use is reduced, not bounded independently of sequence length.
+
+`host_offload_above_patches` is `None` or a nonnegative integer. Offload applies when the number of patches, summed over batch and frames, is strictly greater than the threshold. Token-wise frame rounding and the final chunks can produce much smaller calls than `chunk_tokens`. Different backend kernels or reduction orders can change rounding, particularly for these tails. Mathematical equivalence does not imply bitwise identical outputs on every device or at every chunk size. CUDA parity tests cover benchmark-size chunks and a small-tail numerical comparison; CPU verification does not establish CUDA parity.
+
+## Sequence-parallel inference
+
+`SequenceParallelInference` distributes one sequence's views in contiguous per-rank slices across any `P >= 2` ranks (requiring `MemoryEfficientInference`; `P` need not divide `num_heads`). Encoding, frame attention, MLPs, and dense depth decoding run in parallel on each rank's views. Global attention exchanges projected keys and values into the full `P = 1` K/V tensors so every query chunk attends over all views; register attention and the camera head gather camera/register tokens across ranks; dense depth maps are gathered after local decoding; and `latent_token_rmse` stopping gathers per-token RMSEs and broadcasts rank 0's decision so all ranks stay in lockstep. On single-host clusters without a multi-node NCCL network setup, set `NCCL_NET=Socket` and `NCCL_IB_DISABLE=1` if NCCL cannot initialize a fabric plugin.

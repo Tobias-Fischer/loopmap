@@ -1,0 +1,195 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+# All rights reserved.
+#
+# This source code is licensed under the license found in the
+# LICENSE file in the root directory of this source tree.
+
+"""Summary of tests in this file:
+
+- Binary export includes matching images, poses and bounded source tracks.
+- COLMAP reads the model and projects the exported observations correctly.
+- The point cap redistributes spare quotas, including points-only and zero caps.
+- Non-rigid transforms and unsupported intrinsics are rejected.
+- Extreme coordinates that overflow reprojection error are skipped.
+"""
+
+import struct
+from pathlib import Path
+from zipfile import ZipFile
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from loopmap.utils.colmap import write_colmap_zip
+
+
+@pytest.fixture
+def colmap_data() -> dict:
+    poses = np.repeat(np.eye(4)[None], 2, axis=0)
+    poses[1, :3, :3] = [[0, -1, 0], [1, 0, 0], [0, 0, 1]]
+    poses[1, :3, 3] = [1, 2, 3]
+    k = np.repeat(np.array([[[4, 0, 1], [0, 5, 0.5], [0, 0, 1]]]), 2, axis=0)
+    y, x = np.indices((2, 3))
+    camera = np.stack([(x - 1) / 2, (y - 0.5) / 2.5, x * 0 + 2], axis=-1)
+    points = camera @ poses[:, None, :3, :3].transpose(0, 1, 3, 2)
+    points = points + poses[:, None, None, :3, 3]
+    points[0, 0, 0] = np.nan
+    images = np.full((2, 3, 2, 3), 0.5)
+    images[0, :, 1, 1] = 0
+    keep = np.ones((2, 2, 3), dtype=bool)
+    keep[1, 0, :] = False
+    return dict(
+        camera_to_world=poses,
+        intrinsics=k,
+        points=points,
+        images=images,
+        keep_mask=keep,
+        filter_black=True,
+        max_points=6,
+    )
+
+
+def test_colmap_binary_bundle(tmp_path: Path, colmap_data: dict) -> None:
+    output = tmp_path / "scene.zip"
+    write_colmap_zip(output, **colmap_data)
+    with ZipFile(output) as archive:
+        assert set(archive.namelist()) == {
+            "sparse/0/rigs.bin",
+            "sparse/0/frames.bin",
+            "sparse/0/cameras.bin",
+            "sparse/0/images.bin",
+            "sparse/0/points3D.bin",
+            "images/frame_000001.png",
+            "images/frame_000002.png",
+        }
+        with archive.open("images/frame_000001.png") as image:
+            assert Image.open(image).size == (3, 2)
+        rigs = archive.read("sparse/0/rigs.bin")
+        frames = archive.read("sparse/0/frames.bin")
+        assert struct.unpack_from("<Q", rigs) == (2,)
+        assert list(struct.iter_unpack("<IIiI", rigs[8:])) == [
+            (1, 1, 0, 1),
+            (2, 1, 0, 2),
+        ]
+        assert struct.unpack_from("<Q", frames) == (2,)
+        for image_id, frame in enumerate(
+            struct.iter_unpack("<II7dIiIQ", frames[8:]), start=1
+        ):
+            assert frame[:2] == (image_id, image_id)
+            assert frame[-4:] == (1, 0, image_id, image_id)
+        cameras = archive.read("sparse/0/cameras.bin")
+        assert struct.unpack_from("<Q", cameras) == (2,)
+        assert struct.unpack_from("<iiQQ4d", cameras, 8) == (
+            1,
+            1,
+            3,
+            2,
+            4,
+            5,
+            1.5,
+            1.0,
+        )
+        points = archive.read("sparse/0/points3D.bin")
+        assert struct.unpack_from("<Q", points) == (6,)
+        for index, record in enumerate(
+            struct.iter_unpack("<Q3d3BdQii", points[8:])
+        ):
+            point_id, _, _, _, r, g, b, error, track, image_id, pixel = record
+            assert point_id == index + 1 and (r, g, b) == (128, 128, 128)
+            assert error < 1e-8 and track == 1
+            assert (image_id, pixel) == (1 + index // 3, index % 3)
+
+
+def test_colmap_reads_binary_bundle(tmp_path: Path, colmap_data: dict) -> None:
+    pycolmap = pytest.importorskip("pycolmap")
+    output = tmp_path / "scene.zip"
+    write_colmap_zip(output, **colmap_data)
+    with ZipFile(output) as archive:
+        archive.extractall(tmp_path)
+    model = pycolmap.Reconstruction(tmp_path / "sparse" / "0")
+    if hasattr(model, "is_valid"):
+        assert model.is_valid()
+    assert model.num_reg_images() == 2 and model.num_points3D() == 6
+    for image_id, image in model.images.items():
+        assert (tmp_path / "images" / image.name).is_file()
+        expected = colmap_data["camera_to_world"][image_id - 1]
+        assert np.allclose(image.projection_center(), expected[:3, 3])
+        pose = image.cam_from_world
+        if callable(pose):
+            pose = pose()
+        fx, fy, cx, cy = model.cameras[image.camera_id].params
+        for observation in image.points2D:
+            point = model.points3D[observation.point3D_id]
+            assert len(point.track.elements) == 1
+            xyz = pose.rotation.matrix() @ point.xyz + pose.translation
+            xy = xyz[:2] / xyz[2] * [fx, fy] + [cx, cy]
+            assert np.allclose(xy, observation.xy)
+
+
+@pytest.mark.parametrize(("cap", "expected"), [(0, 0), (6, 4), (2, 2)])
+def test_colmap_redistributes_unused_budget(
+    tmp_path, colmap_data, cap, expected
+):
+    colmap_data["keep_mask"][1] = False
+    output = tmp_path / "scene.zip"
+    write_colmap_zip(output, **{**colmap_data, "max_points": cap})
+    with ZipFile(output) as archive:
+        assert struct.unpack_from(
+            "<Q", archive.read("sparse/0/points3D.bin")
+        ) == (expected,)
+        assert (
+            len(
+                [
+                    name
+                    for name in archive.namelist()
+                    if name.startswith("images/")
+                ]
+            )
+            == 2
+        )
+
+
+@pytest.mark.parametrize(
+    ("key", "index", "value", "message"),
+    [
+        ("camera_to_world", (0, 0, 0), 2, "rigid SE"),
+        ("camera_to_world", (0, 0, 0), -1, "rigid SE"),
+        ("camera_to_world", (0, 3, 0), 1, "rigid SE"),
+        ("intrinsics", (0, 0, 1), 1, "zero-skew pinhole"),
+    ],
+)
+def test_colmap_rejects_unsupported_geometry(
+    tmp_path, colmap_data, key, index, value, message
+):
+    colmap_data[key][index] = value
+    with pytest.raises(ValueError, match=message):
+        write_colmap_zip(tmp_path / "scene.zip", **colmap_data)
+    assert not list(tmp_path.iterdir())
+
+
+def test_colmap_skips_overflowing_reprojection(tmp_path, colmap_data):
+    colmap_data["points"] = colmap_data["points"].astype(np.float64)
+    colmap_data["points"][0, 0, 0] = [1e200, 1e200, 1e-200]
+    colmap_data["max_points"] = 100
+    output = tmp_path / "scene.zip"
+    write_colmap_zip(output, **colmap_data)
+    with ZipFile(output) as archive:
+        raw = archive.read("sparse/0/points3D.bin")
+        (count,) = struct.unpack_from("<Q", raw)
+        assert count == 7  # extreme point [0, 0, 0] skipped; 4 + 3 remain
+        records = np.frombuffer(
+            raw[8:],
+            dtype=np.dtype(
+                [
+                    ("id", "<u8"),
+                    ("xyz", "<f8", 3),
+                    ("rgb", "u1", 3),
+                    ("error", "<f8"),
+                    ("track_length", "<u8"),
+                    ("image_id", "<i4"),
+                    ("point2d_idx", "<i4"),
+                ]
+            ),
+        )
+        assert np.isfinite(records["error"]).all()

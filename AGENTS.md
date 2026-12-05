@@ -1,0 +1,32 @@
+# Agent Guidelines for LoopMap
+
+- Ask before any operation that changes GitHub/GHE state (push, PRs, comments) or creates local commits.
+- Use the `loopmap` environment (README, Installation); run `python -m pytest -m 'not cuda'` for CPU tests. Install `.[dev,colmap-test]` to include the real COLMAP reader and `.[demo]` for the interactive app.
+- `ruff check` and `ruff format --check` are read-only. The optional pre-commit hook (`pre-commit install` once, `pre-commit run --files <files>` to run manually) applies Ruff fixes and formatting using `ruff.toml`.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `loopmap/models/loopmap.py` | `LoopMap`: owns the image encoder, special tokens, token fusion, aggregator, camera and depth heads; `forward` is the adaptive refinement loop |
+| `loopmap/models/layers/` | `ImageEncoder` (DINOv3 patch tokens), `Aggregator` (frame / inter-frame attention, patch RoPE) and the transformer building blocks |
+| `loopmap/models/heads/` | `CameraHead` and `DenseHead` (depth) |
+| `loopmap/models/adaptive_stopping.py` | The latent-token RMSE stopping rule (`AdaptiveStoppingConfig`, `AdaptiveStopping`) |
+| `loopmap/models/memory_efficient_inference.py` | The chunked, optionally host-offloaded inference schedule (same results as the plain path) |
+| `loopmap/inference.py` | Image loading and the `LoopMapper` inference API |
+| `loopmap/slam.py` | Keyframe selection and camera interpolation for long sequences |
+| `loopmap/utils/` | Camera decoding, PLY / GLB export, sky segmentation, the demos' three.js viewer |
+| `loopmap/cli/` | Installed inference, demo, COLMAP export, and memory benchmark commands |
+| `demo/` | Gradio web demo, keyframe SLAM launcher, CLI demo wrapper, and demo README |
+| `scripts/` | CLI compatibility wrappers (`infer.py`, `export_colmap.py`, `benchmark_memory.py`) and release artifact check |
+| `tests/` | pytest suite; `conftest.py` builds a tiny random `LoopMap` |
+
+Checkpoints are single `.safetensors` state dicts (`LoopMap.from_checkpoint`).
+
+## Conventions
+
+- Image sizes are `(height, width)`; name size arguments `*_hw`. Pixel coordinates are `(x, y)` with pixel centers at integers.
+- Camera axes are OpenCV (+X right, +Y down, +Z forward); absolute poses are camera-to-world.
+- Physical-quantity decoding (cameras, depth unprojection) runs in IEEE float32 with autocast disabled.
+- Avoid device-to-host synchronization in model hot paths (`.item()`, Python control flow on CUDA values) unless intended.
+- Every test file starts with a "Summary of tests in this file" block listing its tests.

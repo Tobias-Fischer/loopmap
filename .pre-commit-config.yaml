@@ -1,0 +1,10 @@
+# Formatting and linting with ruff, using COLMAP's settings (ruff.toml).
+# Install the hook once with `pre-commit install`; run it on every file with
+# `pre-commit run --all-files`.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.16.10
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
