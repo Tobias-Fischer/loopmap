@@ -7,7 +7,6 @@
 
 <a href="https://facebookresearch.github.io/loopmap/assets/loopmap.pdf"><img src="https://img.shields.io/badge/Paper-PDF-b31b1b" alt="Paper (PDF)"></a>
 <a href="https://arxiv.org/abs/2612.10865"><img src="https://img.shields.io/badge/arXiv-2612.10865-b31b1b" alt="arXiv:2612.10865"></a>
-<a href="#"><img src="https://img.shields.io/badge/arXiv-Coming_soon-b31b1b" alt="arXiv (coming soon)"></a>
 <a href="https://facebookresearch.github.io/loopmap/"><img src="https://img.shields.io/badge/Project_Page-LoopMap-007ec6" alt="Project Page"></a>
 <a href="https://huggingface.co/facebook/loopmap"><img src="https://img.shields.io/badge/Hugging_Face-Weights-orange" alt="Hugging Face Weights"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-FAIR_Noncommercial-80b918" alt="License: FAIR Noncommercial Research"></a>
