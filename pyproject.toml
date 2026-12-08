@@ -24,6 +24,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://facebookresearch.github.io/loopmap/"
+Paper = "https://arxiv.org/abs/2612.10865"
 Repository = "https://github.com/facebookresearch/loopmap"
 Weights = "https://huggingface.co/facebook/loopmap"
 
