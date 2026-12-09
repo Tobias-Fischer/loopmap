@@ -91,10 +91,10 @@ def _small_loopmap(
 def _images(
     batch_size: int = 2, num_frames: int = 5, seed: int = 0, device: str = "cpu"
 ) -> torch.Tensor:
-    generator = torch.Generator().manual_seed(seed)
+    generator = torch.Generator(device=device).manual_seed(seed)
     return torch.rand(
-        batch_size, num_frames, 3, 64, 96, generator=generator
-    ).to(device)
+        batch_size, num_frames, 3, 64, 96, generator=generator, device=device
+    )
 
 
 def _schedule(
