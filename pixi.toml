@@ -1,14 +1,16 @@
 [workspace]
 name = "loopmap"
 channels = ["conda-forge"]
+# pixi picks the first entry that matches the host, so the CUDA entries come
+# first: hosts with an NVIDIA driver get the CUDA build of PyTorch.
 platforms = [
+  { name = "linux-64-cuda", subdir = "linux-64", cuda = "12" },
+  { name = "linux-aarch64-cuda", subdir = "linux-aarch64", cuda = "12" },
+  { name = "win-64-cuda", subdir = "win-64", cuda = "12" },
   "linux-64",
   "linux-aarch64",
   { name = "osx-arm64-macos13", subdir = "osx-arm64", macos = "13.3" },
   "win-64",
-  { name = "linux-64-cuda", subdir = "linux-64", cuda = "12" },
-  { name = "linux-aarch64-cuda", subdir = "linux-aarch64", cuda = "12" },
-  { name = "win-64-cuda", subdir = "win-64", cuda = "12" },
 ]
 requires-pixi = ">=0.86"
 
